@@ -1,0 +1,19 @@
+project:
+  experiment: exp2
+model:
+  generator: Qwen/Qwen2.5-3B-Instruct
+  embedding: BAAI/bge-large-zh-v1.5
+  reranker: BAAI/bge-reranker-large
+retrieval:
+  bm25_top_k: 10
+  dense_top_k: 10
+  rrf_top_k: 20
+  context_top_k: 10
+  rrf_constant: 60
+elasticsearch:
+  url: http://127.0.0.1:9200
+generation:
+  max_new_tokens: 256
+  temperature: 0.2
+  top_p: 0.8
+
