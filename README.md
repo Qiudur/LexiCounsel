@@ -18,17 +18,17 @@ LoRA SFT 以及 DPO 对齐。
 - Three-way routing for legal, general, and unsafe requests. / 法律、普通对话与不安全请求三类路由。
 - Legal query rewriting that preserves important facts. / 保留关键事实的法律 Query 规范化改写。
 - BM25 + dense retrieval, RRF fusion, and reranking. / BM25、稠密检索、RRF 融合与重排。
-- Qwen2.5 baseline, LoRA SFT, and DPO pipelines. / Qwen2.5 基线、LoRA SFT 与 DPO 流程。
+- Qwen3 baseline, LoRA SFT, and DPO pipelines. / Qwen3 基线、LoRA SFT 与 DPO 流程。
 - Public fixtures, benchmark summaries, CI, tests, and an offline CLI. / 公开样例、指标摘要、CI、测试与离线 CLI。
 
 ## Results / 实验结果
 
 | Stage / 阶段 | Configuration / 配置 | Reported result / 报告结果 |
 |---|---|---:|
-| Intent routing / 意图路由 | Qwen2.5-3B | 96.5% accuracy / 准确率 |
-| Intent routing / 意图路由 | Qwen2.5-7B | 97.0% accuracy / 准确率 |
-| Baseline QA / 基线问答 | Qwen2.5-3B, 500 samples / 500 条 | 78.0% consistency / 一致率 |
-| Baseline QA / 基线问答 | Qwen2.5-7B, 500 samples / 500 条 | 85.6% consistency / 一致率 |
+| Intent routing / 意图路由 | Qwen3-4B | 96.5% accuracy / 准确率 |
+| Intent routing / 意图路由 | Qwen3-8B | 97.0% accuracy / 准确率 |
+| Baseline QA / 基线问答 | Qwen3-4B, 500 samples / 500 条 | 78.0% consistency / 一致率 |
+| Baseline QA / 基线问答 | Qwen3-8B, 500 samples / 500 条 | 85.6% consistency / 一致率 |
 | Retrieval / 检索 | BM25 + BGE-large + RRF | 0.667 recall / 0.552 precision |
 | Retrieval / 检索 | RRF + BGE-large reranker | 0.604 recall / 0.759 precision |
 

@@ -31,7 +31,7 @@ from pathlib import Path
 from lexicounsel.paths import data_path, ensure_dir, prompt_path, results_path
 
 # Model (use a valid HF repo id or local folder path)
-MODEL_NAME = "Qwen/Qwen2.5-7B-Instruct"
+MODEL_NAME = "Qwen/Qwen3-8B"
 
 # Input
 INPUT_JSON = data_path("rewrite", "qa_testset_500.json")
@@ -42,7 +42,7 @@ PROMPT_PATH = prompt_path("rewrite.txt")
 
 # Output
 OUTPUT_DIR = results_path("rewrite")
-OUTPUT_FILE = "qwen2.5_7b_rewrite.jsonl"  # 按你要求也可改成 qwen3_0.5b_rewrite.jsonl
+OUTPUT_FILE = "qwen3_8b_rewrite.jsonl"
 
 # Generation params
 MAX_NEW_TOKENS = 100
@@ -124,6 +124,7 @@ def build_chat_input(tokenizer, rewrite_prompt: str, query: str) -> str:
         messages,
         tokenize=False,
         add_generation_prompt=True,
+        enable_thinking=False,
     )
 
 

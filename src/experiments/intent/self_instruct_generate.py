@@ -20,7 +20,7 @@ Output:
 # ================ 0. 全局配置（只改这里） =================
 # =========================================================
 
-MODEL_ID = "Qwen/Qwen2.5-7B-Instruct"   # 使用的模型
+MODEL_ID = "Qwen/Qwen3-8B"   # 使用的模型
 TARGET_NUM = 240                      # 目标生成数量
 
 # generation parameters
@@ -167,7 +167,8 @@ def main():
         chat_text = tokenizer.apply_chat_template(
             messages,
             tokenize=False,
-            add_generation_prompt=True
+            add_generation_prompt=True,
+            enable_thinking=False,
         )
 
         inputs = tokenizer(chat_text, return_tensors="pt")

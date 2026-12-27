@@ -19,11 +19,11 @@
 使用方式示例：
 - OpenAI:
   set OPENAI_API_KEY=你的key
-  python -m src.exp2.baseline.eval --provider openai --pred_file answer_qwen2.5_3b.json --judge_model gpt-4o-mini --judge_tag gpt-4o-mini
+  python -m src.exp2.baseline.eval --provider openai --pred_file answer_qwen3_4b.json --judge_model gpt-4o-mini --judge_tag gpt-4o-mini
 
 - DashScope（阿里云 Model Studio OpenAI 兼容）:
   set DASHSCOPE_API_KEY=你的key
-  python -m src.exp2.baseline.eval --provider dashscope --pred_file answer_qwen2.5_3b.json --judge_model qwen3-32b --judge_tag qwen3-32b --dashscope_region intl
+  python -m src.exp2.baseline.eval --provider dashscope --pred_file answer_qwen3_4b.json --judge_model qwen3-32b --judge_tag qwen3-32b --dashscope_region intl
 """
 
 from __future__ import annotations
@@ -339,7 +339,7 @@ def main():
     parser.add_argument("--provider", choices=["openai", "dashscope"], required=True,
                         help="使用哪个 API：openai 或 dashscope（阿里云 Model Studio OpenAI 兼容）")
     parser.add_argument("--pred_file", required=True,
-                        help="exp2/results 下的预测文件名，例如 answer_qwen2.5_3b.json / answer_qwen2.5_7b.json")
+                        help="exp2/results 下的预测文件名，例如 answer_qwen3_4b.json / answer_qwen3_8b.json")
     parser.add_argument("--pred_tag", default=None,
                         help="用于输出命名的 tag；默认从 pred_file 推断（answer_xxx.json -> xxx）")
 

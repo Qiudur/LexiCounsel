@@ -17,7 +17,7 @@ Exp3 - DPO LoRA 推断脚本（云友好）
   export LLM_EXPERIMENT=exp3
   # 模式A：base + dpo lora
   export MODE=dpo
-  export BASE_MODEL=/mnt/systemDisk/model_cache/Qwen/Qwen2.5-7B-Instruct
+  export BASE_MODEL=/mnt/systemDisk/model_cache/Qwen/Qwen3-8B
   export DPO_LORA_PATH=/mnt/workspace/LLM--/DPO_LoRA_exp1   # 你的 webui 输出目录
   python -m src.exp3.dpo.infer_dpo_lora
 
@@ -84,7 +84,7 @@ DEFAULT_PROMPT = """你是一名法律咨询助手。
 # -------------------------
 # 模型路径（环境变量可覆盖）
 # -------------------------
-BASE_MODEL = os.getenv("BASE_MODEL", "Qwen/Qwen2.5-7B-Instruct")
+BASE_MODEL = os.getenv("BASE_MODEL", "Qwen/Qwen3-8B")
 
 # DPO LoRA（必填：你截图里的输出目录）
 DPO_LORA_PATH = os.getenv("DPO_LORA_PATH", "DPO_LoRA_exp1")
@@ -156,7 +156,8 @@ def build_model_input(tokenizer, prompt_tpl: str, query: str, use_chat_template:
             return tokenizer.apply_chat_template(
                 [{"role": "user", "content": user_text}],
                 tokenize=False,
-                add_generation_prompt=True
+                add_generation_prompt=True,
+                enable_thinking=False,
             )
         except Exception:
             pass
@@ -192,14 +193,14 @@ def _torch_dtype(dtype: str):
 def _infer_tag(mode: str, base_model: str, sft_lora: str, dpo_lora: str) -> str:
     """
     输出文件 tag 的默认规则（可用 MODEL_TAG 覆盖）：
-    - dpo:      qwen2.5_7b__dpo_lora_<dpo_dirname>
-    - sft_dpo:  qwen2.5_7b__sft_lora_<sft_dirname>__dpo_lora_<dpo_dirname>
+    - dpo:      qwen3_8b__dpo_lora_<dpo_dirname>
+    - sft_dpo:  qwen3_8b__sft_lora_<sft_dirname>__dpo_lora_<dpo_dirname>
     """
     if MODEL_TAG:
         return MODEL_TAG
 
     base_name = os.path.basename(base_model.rstrip("/")) or "base"
-    base_name = base_name.replace("Qwen2.5-7B-Instruct", "qwen2.5_7b").replace("Qwen2.5-3B-Instruct", "qwen2.5_3b")
+    base_name = base_name.replace("Qwen3-8B", "qwen3_8b").replace("Qwen3-4B", "qwen3_4b")
     base_name = base_name.replace("/", "_")
 
     dpo_name = os.path.basename(dpo_lora.rstrip("/")) or "dpo"

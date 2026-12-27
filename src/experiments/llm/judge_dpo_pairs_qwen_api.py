@@ -36,7 +36,7 @@ PROMPT_FILE = os.getenv("DPO_JUDGE_PROMPT_FILE", "dpo_judge_prompt.txt")
 
 API_KEY = os.getenv("DASHSCOPE_API_KEY", "")
 BASE_URL = os.getenv("DASHSCOPE_BASE_URL", "https://dashscope.aliyuncs.com/compatible-mode/v1")
-MODEL = os.getenv("QWEN_TEACHER_MODEL", "qwen2.5-32b-instruct")
+MODEL = os.getenv("QWEN_TEACHER_MODEL", "qwen3-32b")
 
 # judge params
 TEMPERATURE = float(os.getenv("DPO_JUDGE_TEMPERATURE", "0.0"))
@@ -115,6 +115,7 @@ def _judge_once(
                 temperature=TEMPERATURE,
                 top_p=TOP_P,
                 max_tokens=MAX_TOKENS,
+                extra_body={"enable_thinking": False},  # DashScope Qwen3: non-thinking mode
             )
             text = resp.choices[0].message.content or ""
             obj = _extract_json(text)

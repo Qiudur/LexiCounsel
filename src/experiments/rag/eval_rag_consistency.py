@@ -26,7 +26,7 @@
   # OpenAI
   $env:OPENAI_API_KEY="YOUR_OPENAI_KEY"
   python -m src.exp2.rag.eval_rag_consistency --provider openai ^
-    --pred_file "results/generated/answer_rag_qwen2.5_3b.json" ^
+    --pred_file "results/generated/answer_rag_qwen3_4b.json" ^
     --judge_model gpt-4o-mini --judge_tag gpt-4o-mini
 
   # DashScope（阿里云 OpenAI 兼容）

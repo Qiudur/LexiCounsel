@@ -30,7 +30,7 @@
   $env:EMB_DEVICE="cuda"
 
   # LLM（3B/7B 切换）
-  $env:QWEN_SIZE="3b"   # or 7b
+  $env:QWEN_SIZE="4b"   # or 8b
   $env:LLM_DEVICE="cuda"
   $env:LLM_MAX_NEW_TOKENS="256"
   $env:LLM_TEMPERATURE="0.2"
@@ -103,14 +103,14 @@ EMB_BATCH_SIZE = int(os.getenv("EMB_BATCH_SIZE", "16"))
 EMB_NORMALIZE = os.getenv("EMB_NORMALIZE", "1") == "1"
 
 # -------------------------
-# LLM 配置：Qwen2.5 3B / 7B
+# LLM 配置：Qwen3 4B / 8B
 # -------------------------
-QWEN_SIZE = os.getenv("QWEN_SIZE", "3b").strip().lower()   # 3b / 7b
+QWEN_SIZE = os.getenv("QWEN_SIZE", "4b").strip().lower()   # 4b / 8b
 LLM_DEVICE = os.getenv("LLM_DEVICE", "auto").strip().lower()
 
 QWEN_MODEL_ID = os.getenv(
     "QWEN_MODEL_ID",
-    "Qwen/Qwen2.5-3B-Instruct" if QWEN_SIZE == "3b" else "Qwen/Qwen2.5-7B-Instruct"
+    "Qwen/Qwen3-4B" if QWEN_SIZE == "4b" else "Qwen/Qwen3-8B"
 )
 
 LLM_MAX_NEW_TOKENS = int(os.getenv("LLM_MAX_NEW_TOKENS", "256"))
@@ -311,6 +311,7 @@ def build_llm_input(tokenizer, prompt_tpl: str, question: str, ctxs: List[str]) 
                 [{"role": "user", "content": user_text}],
                 tokenize=False,
                 add_generation_prompt=True,
+                enable_thinking=False,
             )
         except Exception:
             pass

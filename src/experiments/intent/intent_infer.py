@@ -1,4 +1,4 @@
-# 用Qwen2.5，因为稳定性强，更听话，同时和当前任务匹配度高，Qwen3可能会用力过猛；为什么不是GPT，而是Qwen，Qwen开源，中文理解更好
+# 用 Qwen3（非思考模式）：开源、中文理解好，小尺寸也能稳定按格式输出；为什么不是GPT，而是Qwen，Qwen开源，中文理解更好
 # 大小与现存：参数量*2+上框架开销、临时张量、KV cache
 # 4-bit 约为FP16的1/4
 '''
@@ -12,9 +12,9 @@
 intent_infer.py
 
 功能：
-- 使用 Qwen2.5-0.5B-Instruct 模型进行【意图识别】推理
+- 使用 Qwen3-0.6B 模型进行【意图识别】推理
 - 输入：experiments/<exp>/data/intent/intent_2k.json
-- 输出：experiments/<exp>/results/intent/intent_pred_qwen2.5_0.5b.jsonl
+- 输出：experiments/<exp>/results/intent/intent_pred_qwen3_0.6b.jsonl
 
 说明：
 - 这是【推理脚本】，不是训练脚本
@@ -36,8 +36,8 @@ from lexicounsel.paths import data_path, ensure_dir, prompt_path, results_path
 # 1. 模型与任务配置
 # =========================
 
-MODEL_ID  = "Qwen/Qwen2.5-7B-Instruct"
-MODEL_TAG = "qwen2.5_7b"
+MODEL_ID  = "Qwen/Qwen3-8B"
+MODEL_TAG = "qwen3_8b"
 
 
 LABELS = ["法律类", "违规类", "闲聊类"]
@@ -87,7 +87,8 @@ def build_chat_prompt(tokenizer, prompt_text: str) -> str:
     return tokenizer.apply_chat_template(
         messages,
         tokenize=False,
-        add_generation_prompt=True
+        add_generation_prompt=True,
+        enable_thinking=False,
     )
 
 

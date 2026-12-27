@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-DPO Step-1: Generate candidate answers A/B using Qwen2.5-32B (API),
+DPO Step-1: Generate candidate answers A/B using Qwen3-32B (API),
 with prompt fully externalized.
 
 Input:
@@ -42,7 +42,7 @@ SEED = int(os.getenv("DPO_SEED", "42"))
 
 API_KEY = os.getenv("DASHSCOPE_API_KEY", "")
 BASE_URL = os.getenv("DASHSCOPE_BASE_URL", "https://dashscope.aliyuncs.com/compatible-mode/v1")
-MODEL = os.getenv("QWEN_TEACHER_MODEL", "qwen2.5-32b-instruct")
+MODEL = os.getenv("QWEN_TEACHER_MODEL", "qwen3-32b")
 
 MAX_TOKENS = int(os.getenv("DPO_MAX_TOKENS", "400"))
 TOP_P = float(os.getenv("DPO_TOP_P", "0.9"))
@@ -119,6 +119,7 @@ def call_llm(
                 temperature=temperature,
                 top_p=TOP_P,
                 max_tokens=MAX_TOKENS,
+                extra_body={"enable_thinking": False},  # DashScope Qwen3: non-thinking mode
             )
             return (resp.choices[0].message.content or "").strip()
         except Exception as e:

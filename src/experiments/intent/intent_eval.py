@@ -6,7 +6,7 @@ from lexicounsel.paths import results_path
 # =========================
 # 0. 模型配置（保留）
 # =========================
-MODEL_TAG = "qwen2.5_7b"
+MODEL_TAG = "qwen3_8b"
 LABELS = ["法律类", "违规类", "闲聊类"]
 
 

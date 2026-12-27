@@ -72,9 +72,9 @@ DEFAULT_PROMPT = """你是一名法律咨询助手。
 # -------------------------
 # 模型配置（环境变量可覆盖）
 # -------------------------
-BASE_MODEL = os.getenv("BASE_MODEL", "Qwen/Qwen2.5-7B-Instruct")
-LORA_PATH = os.getenv("LORA_PATH", "")  # 必填：例如 saves/Qwen2.5-7B-Instruct/lora/train_xxx
-MODEL_TAG = os.getenv("MODEL_TAG", "qwen2.5_7b_lora")  # 输出文件 tag
+BASE_MODEL = os.getenv("BASE_MODEL", "Qwen/Qwen3-8B")
+LORA_PATH = os.getenv("LORA_PATH", "")  # 必填：例如 saves/Qwen3-8B/lora/train_xxx
+MODEL_TAG = os.getenv("MODEL_TAG", "qwen3_8b_lora")  # 输出文件 tag
 
 DTYPE = os.getenv("DTYPE", "float16")  # float16 / bfloat16 / float32
 USE_CHAT_TEMPLATE = os.getenv("USE_CHAT_TEMPLATE", "1") == "1"
@@ -155,7 +155,8 @@ def build_model_input(tokenizer, prompt_tpl: str, query: str, use_chat_template:
             return tokenizer.apply_chat_template(
                 [{"role": "user", "content": user_text}],
                 tokenize=False,
-                add_generation_prompt=True
+                add_generation_prompt=True,
+                enable_thinking=False,
             )
         except Exception:
             pass

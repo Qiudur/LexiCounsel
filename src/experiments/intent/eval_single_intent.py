@@ -6,7 +6,7 @@ eval_single_model_intent.py
 - 读取单模型融合输出（jsonl）：每行形如
   {"原始问题":"...","改写问题":"...","预测类型":"...","真实类型":"..."}
 - 只评估意图分类：预测类型 vs 真实类型
-- 输出指标到 experiments/<exp>/results/intent/metrics_qwen2.5_1.5b_single.json
+- 输出指标到 experiments/<exp>/results/intent/metrics_qwen3_1.7b_single.json
 
 不依赖 sklearn（纯标准库）
 """
@@ -23,14 +23,14 @@ from lexicounsel.paths import results_path
 
 
 # ===== 单模型预测结果（你红框的那个文件）=====
-PRED_PATH = results_path("rewrite", "qwen2.5_1.5b_intent_rewrite.jsonl")
+PRED_PATH = results_path("rewrite", "qwen3_1.7b_intent_rewrite.jsonl")
 
 # ===== 输出到 intent 目录 =====
 OUT_DIR = results_path("intent")
-OUT_FILE = "metrics_qwen2.5_1.5b_single.json"
+OUT_FILE = "metrics_qwen3_1.7b_single.json"
 OUT_PATH = OUT_DIR / OUT_FILE
 
-MODEL_TAG = "qwen2.5_1.5b"
+MODEL_TAG = "qwen3_1.7b"
 
 
 # 固定三分类

@@ -2,7 +2,7 @@
 """
 Prepare DPO dataset for LLaMA-Factory:
 1) Convert jsonl -> json(list) : dpo_law.json
-2) Token length stats with a 3B tokenizer (default: Qwen2.5-3B-Instruct)
+2) Token length stats with a 4B tokenizer (default: Qwen3-4B)
 3) Print summary + save stats json
 
 Input jsonl format (each line):
@@ -13,7 +13,7 @@ Usage (Windows PowerShell):
     --in_jsonl experiments\exp3\data\dpo_pairs_qwen32b.jsonl ^
     --out_json experiments\exp3\data\dpo_law.json ^
     --stats_json experiments\exp3\data\dpo_law_token_stats.json ^
-    --tokenizer_model Qwen/Qwen2.5-3B-Instruct
+    --tokenizer_model Qwen/Qwen3-4B
 
 If you train with another base model, set --tokenizer_model to that model.
 """
@@ -133,8 +133,8 @@ def main():
     parser.add_argument("--stats_json", required=True, help="output token stats json path")
     parser.add_argument(
         "--tokenizer_model",
-        default=os.getenv("TOKENIZER_MODEL", "Qwen/Qwen2.5-3B-Instruct"),
-        help="HF tokenizer model id (default: Qwen/Qwen2.5-3B-Instruct)",
+        default=os.getenv("TOKENIZER_MODEL", "Qwen/Qwen3-4B"),
+        help="HF tokenizer model id (default: Qwen/Qwen3-4B)",
     )
     parser.add_argument("--max_samples", type=int, default=0, help="0 means all")
     args = parser.parse_args()

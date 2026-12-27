@@ -1,5 +1,5 @@
 {
-  "model_tag": "qwen2.5_1.5b",
+  "model_tag": "qwen3_1.7b",
   "accuracy": 0.8945,
   "macro_precision": 0.9147232398291346,
   "macro_recall": 0.8351608187134504,

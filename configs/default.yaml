@@ -1,7 +1,7 @@
 project:
   experiment: exp2
 model:
-  generator: Qwen/Qwen2.5-3B-Instruct
+  generator: Qwen/Qwen3-4B
   embedding: BAAI/bge-large-zh-v1.5
   reranker: BAAI/bge-reranker-large
 retrieval:

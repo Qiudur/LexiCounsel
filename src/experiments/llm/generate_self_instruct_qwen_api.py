@@ -35,7 +35,7 @@ MAX_TOKENS = int(os.getenv("SELF_INSTRUCT_MAX_TOKENS", "512"))
 # DashScope OpenAI-compatible
 BASE_URL = os.getenv("DASHSCOPE_BASE_URL", "https://dashscope.aliyuncs.com/compatible-mode/v1")
 API_KEY = os.getenv("DASHSCOPE_API_KEY", "")
-MODEL = os.getenv("QWEN_TEACHER_MODEL", "qwen2.5-32b-instruct")
+MODEL = os.getenv("QWEN_TEACHER_MODEL", "qwen3-32b")
 
 # Retry / throttling
 MAX_RETRIES = int(os.getenv("SELF_INSTRUCT_MAX_RETRIES", "5"))
@@ -173,6 +173,7 @@ def main() -> None:
                     temperature=TEMPERATURE,
                     top_p=TOP_P,
                     max_tokens=MAX_TOKENS,
+                    extra_body={"enable_thinking": False},  # DashScope Qwen3: non-thinking mode
                 )
                 text = resp.choices[0].message.content or ""
                 obj = extract_first_json_object(text)

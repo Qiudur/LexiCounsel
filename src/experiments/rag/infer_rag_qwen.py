@@ -8,7 +8,7 @@
 - 流程：RAG(retrieval + RRF) -> Prompt组装 -> Qwen 生成回答
 - 输出：experiments/exp2/results/rag/
   字段：query / answer / LLM_answer（answer仅用于落盘对照，不喂给LLM）
-- 模型：Qwen2.5 3B / 7B 用环境变量控制，输出文件名体现模型与RAG关键参数
+- 模型：Qwen3 4B / 8B 用环境变量控制，输出文件名体现模型与RAG关键参数
 
 运行方式（项目根目录）：
   # 选择实验
@@ -32,8 +32,8 @@
   $env:EMB_DEVICE="cuda"          # auto/cpu/cuda/cuda:0
 
   # LLM（3B/7B 切换）
-  $env:QWEN_SIZE="3b"             # 3b / 7b
-  # $env:QWEN_SIZE="7b"
+  $env:QWEN_SIZE="4b"             # 4b / 8b
+  # $env:QWEN_SIZE="8b"
   $env:LLM_DEVICE="cuda"          # auto/cpu/cuda/cuda:0
   $env:LLM_MAX_NEW_TOKENS="256"
   $env:LLM_TEMPERATURE="0.2"
@@ -110,15 +110,15 @@ EMB_BATCH_SIZE = int(os.getenv("EMB_BATCH_SIZE", "16"))
 EMB_NORMALIZE = os.getenv("EMB_NORMALIZE", "1") == "1"
 
 # -------------------------
-# LLM 配置：Qwen2.5 3B / 7B
+# LLM 配置：Qwen3 4B / 8B
 # -------------------------
-QWEN_SIZE = os.getenv("QWEN_SIZE", "3b").strip().lower()   # 3b / 7b
+QWEN_SIZE = os.getenv("QWEN_SIZE", "4b").strip().lower()   # 4b / 8b
 LLM_DEVICE = os.getenv("LLM_DEVICE", "auto").strip().lower()
 
 # 你可以用环境变量覆盖 MODEL_ID；否则按 size 自动选择
 QWEN_MODEL_ID = os.getenv(
     "QWEN_MODEL_ID",
-    "Qwen/Qwen2.5-3B-Instruct" if QWEN_SIZE == "3b" else "Qwen/Qwen2.5-7B-Instruct"
+    "Qwen/Qwen3-4B" if QWEN_SIZE == "4b" else "Qwen/Qwen3-8B"
 )
 
 # 生成参数（环境变量可调）
@@ -332,6 +332,7 @@ def build_llm_input(tokenizer, prompt_tpl: str, query: str, ctxs: List[str]) -> 
                 [{"role": "user", "content": user_text}],
                 tokenize=False,
                 add_generation_prompt=True,
+                enable_thinking=False,
             )
         except Exception:
             pass
