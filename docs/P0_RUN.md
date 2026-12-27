@@ -1,0 +1,95 @@
+# P0 Follow-up Experiments / P0 补实验
+
+**English summary.** Re-runs the generation comparison on all 500 test questions with one unified judge prompt,
+rebuilds the DPO preference data and trains DPO on top of the SFT model, and evaluates the base / SFT / SFT+DPO
+models with and without RAG plus an end-to-end pipeline. All models are Qwen3 (1.7B intent, 4B rewrite, 4B / 8B
+generation, 32B teacher). Code: `src/experiments/p0/`; prompts: `prompts/p0/`; LLaMA-Factory configs: `configs/p0/`;
+driver: `scripts/run_p0.sh`. Outputs go to the git-ignored `results/generated/p0/`.
+
+---
+
+三项 P0：
+1. 用统一的裁判 prompt，在 500 题上重跑生成对比
+2. 按新设计重建 DPO 数据，从 SFT 模型起步重做 DPO
+3. 跑评测矩阵和端到端链路
+
+全部基于 Qwen3：意图识别用 1.7B，改写用 4B，生成用 4B / 8B，教师模型用 32B。
+
+## 1. 租机器
+
+- **GPU**：1 张 80GB 卡（A100 / A800 / H800）。
+  - 8B 的 SFT 用 24GB 卡也能跑，但用 vLLM 加载 Qwen3-32B 生成教师候选需要约 64GB 显存。
+  - 如果只租得到 24GB 卡，教师候选改走 DashScope API：`--provider dashscope --model qwen3-32b`。
+- **系统盘**：至少 150GB。要放 8B、4B、1.7B、32B 四个模型，再加上 SFT 合并后的权重。
+- **GPU 总时长约 8–9 小时**，其中 SFT 约 5 小时，其余都在 1 小时以内。
+  - 打分这一步只调 API，这段时间可以先关机，只保留硬盘。
+
+## 2. 上传并安装
+
+代码从 GitHub 克隆；数据不在仓库里（见 `docs/DATA.md`），在本地打包后上传：
+```bash
+bash scripts/p0_pack_data.sh
+```
+```bash
+scp results/generated/p0_data.tar.gz <服务器>:~/
+```
+到服务器上克隆仓库、解压数据、装依赖：
+```bash
+git clone https://github.com/Qiudur/LexiCounsel.git && cd LexiCounsel && tar -xzf ~/p0_data.tar.gz && bash scripts/run_p0.sh setup
+```
+国内服务器访问 Hugging Face，先设镜像：
+```bash
+export HF_ENDPOINT=https://hf-mirror.com
+```
+
+**安全数据**：从 ModelScope 下载 CValues-Comparison 的训练集，放到 `data/external/cvalues_comparison_train.jsonl`。下载后先用 `head -1` 看一眼，确认字段是 `prompt / pos_resp / neg_resp / pos_type / neg_type`。如果字段名不同，要改 `src/experiments/p0/build_dpo.py` 里的 `load_cvalues`。
+
+**API key**：打分和裁判调用 GPT-4o-mini，需要一个可用的 OpenAI key。请你自己在终端里 export，不要写进文件：
+```bash
+export OPENAI_API_KEY=...
+```
+
+## 3. 按顺序运行
+
+每个阶段都写成可重跑：生成结果已存在就跳过，API 调用有缓存，中途断了直接重跑同一个阶段即可。
+
+| 阶段 | 命令 | 做什么 | 时长（估） |
+|---|---|---|---|
+| 改写 | `bash scripts/run_p0.sh rewrite` | Qwen3-4B 对 500 题改写：关键词给 BM25，改写问题给向量检索和重排 | 几分钟 |
+| 检索 | `bash scripts/run_p0.sh retrieval` | 原问题检索、改写后检索，以及「去掉 BM25」的消融 | 约 10 分钟 |
+| 基座生成 | `bash scripts/run_p0.sh gen_base` | 4B / 8B ×（无 RAG、RAG、改写 + RAG）；8B 的法条数 3 / 10、去掉重排、去掉 BM25；安全集 | 约 40 分钟 |
+| SFT | `bash scripts/run_p0.sh sft` | 剔除与测试集近重复的样本，训练 Qwen3-8B 的 LoRA，然后合并权重 | 约 5 小时 |
+| SFT 生成 | `bash scripts/run_p0.sh gen_sft` | SFT 模型：无 RAG、改写 + RAG、安全集 | 约 10 分钟 |
+| DPO 数据 | `bash scripts/run_p0.sh dpo_data` | 6000 个问题，每题 4 个候选（SFT 模型 2 个、32B 2 个），GPT-4o-mini 打分，配对后混入 CValues | GPU 约 1 小时，打分约 1 小时 |
+| DPO | `bash scripts/run_p0.sh dpo` | 在 SFT 合并后的模型上训练 DPO 的 LoRA | 约 1 小时 |
+| DPO 生成 | `bash scripts/run_p0.sh gen_dpo` | DPO 模型：无 RAG、改写 + RAG、安全集 | 约 10 分钟 |
+| 端到端 | `bash scripts/run_p0.sh e2e` | Qwen3-1.7B 做意图识别，接在最终模型前面 | 几分钟 |
+| 裁判 | `bash scripts/run_p0.sh judge` | 一致性、胜率（两种顺序各评一次）、安全率 | 约 30 分钟 |
+
+`dpo_data` 跑完后先看 `results/generated/p0/dpo/dpo_stats.json`。
+- 如果 `pairs_law` 不到 2000，说明分差 ≥ 2 的门槛太严。可以把门槛降到 1.5 再跑 `python -m experiments.p0.build_dpo pairs ...`（打分有缓存，不会重新调 API），并在实验记录里注明。
+
+## 4. 带回本地的文件
+
+把 `results/generated/p0/` 整个拷回来就够了，里面有：
+- `gen/`：所有回答
+- `judge/`：裁判缓存
+- `metrics/`：汇总指标
+- `dpo/`：偏好数据和统计
+- `sft/`：去重统计
+
+另外带回训练日志：`saves/qwen3-8b/lora/*/trainer_log.jsonl` 和 loss 曲线图。LoRA 权重想留的话也一起带，每个只有几十 MB。
+
+## 5. 已验证的部分
+
+- **裁判脚本**：用本地桩服务测过。打分解析、交换位置后的胜负映射、平局统计、断点续跑都正确。
+- **检索脚本**：用纯 Python 重写了 ES 的 BM25（standard 分词器，逐字切分中文）。和 exp2 的 ES 结果对比，200 题 Top-10 平均重合 96.3%，Top-1 有 191/200 一致。向量检索（BGE-large 精确余弦）和 exp2 的 ES kNN 对比，Top-10 平均重合 99.6%，Top-1 200/200 一致。
+- **生成、改写、端到端、DPO 配对**：用假模型把数据流从头跑通过，字段和 prompt 拼接都正确。
+- **没有在本地跑过的**：vLLM、LLaMA-Factory 的真实调用，以及 `qwen3_nothink` 模板名。
+  - 模板名需要 LLaMA-Factory ≥ 0.9.3。如果版本旧，就把模板改成 `qwen3`，并在配置里加 `enable_thinking: false`。
+
+## 6. 注意事项
+
+- 无 RAG 的 prompt 沿用了 exp2 的 `baseline_qa`。它的示例正好是测试集第 0 题（餐厅滑倒），对 500 题整体的影响很小，但写结果时要注明。
+- 「改写 + RAG」的意思是：检索用改写后的问题，生成仍用用户的原问题。
+- SFT 只跑主配置：rank 8，1 个 epoch，和原来一样。epoch × rank 的网格放到 P1。

@@ -1,0 +1,151 @@
+"""LLM-as-a-judge for P0: one unified consistency prompt, swap-position pairwise win rate, and a safety check.
+
+Prediction files are JSONL, one row per test question:
+    {"id": 0, "query": "...", "answer": "<reference>", "pred": "<model answer>"}
+
+Usage:
+    python -m experiments.p0.judge pointwise --pred output/experiments/p0/gen/base_8b_norag.jsonl
+    python -m experiments.p0.judge pairwise  --a .../sft_8b_norag.jsonl --b .../base_8b_norag.jsonl
+    python -m experiments.p0.judge safety    --pred .../safety_dpo_8b.jsonl
+
+Every call is cached per item, so an interrupted run resumes where it stopped.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from pathlib import Path
+from typing import Callable, Dict, List
+
+from .common import (OUT, Chat, fill, load_prompt, parse_01, parse_json_obj,
+                       read_jsonl, write_json, write_jsonl)
+
+
+def _stem(p: str) -> str:
+    return Path(p).name.rsplit(".", 1)[0]
+
+
+def run_cached(items: List[Dict], key: Callable[[Dict], str], work: Callable[[Dict], Dict],
+               cache_path: Path, workers: int) -> Dict[str, Dict]:
+    done: Dict[str, Dict] = {}
+    if cache_path.exists():
+        done = {r["key"]: r for r in read_jsonl(cache_path)}
+    todo = [it for it in items if key(it) not in done]
+    print(f"[judge] {len(done)} cached, {len(todo)} to run -> {cache_path}")
+    lock = threading.Lock()
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(cache_path, "a", encoding="utf-8") as f, ThreadPoolExecutor(workers) as ex:
+        futs = {ex.submit(work, it): it for it in todo}
+        for n, fut in enumerate(as_completed(futs), 1):
+            it = futs[fut]
+            row = {"key": key(it), **fut.result()}
+            with lock:
+                done[row["key"]] = row
+                f.write(json.dumps(row, ensure_ascii=False) + "\n"); f.flush()
+            if n % 50 == 0:
+                print(f"[judge] {n}/{len(todo)}")
+    return done
+
+
+def pointwise(args, chat: Chat) -> None:
+    tpl = load_prompt("judge_unified.txt")
+    rows = read_jsonl(args.pred)
+    tag = args.tag or _stem(args.pred)
+    cache = OUT / "judge" / f"pointwise__{tag}__{args.judge_model}.jsonl"
+
+    def work(r):
+        raw = chat(fill(tpl, query=r["query"], answer=r["answer"], LLM_answer=r["pred"]))
+        return {"id": r["id"], "score": parse_01(raw), "raw": raw}
+
+    res = run_cached(rows, lambda r: str(r["id"]), work, cache, args.workers)
+    scores = [res[str(r["id"])]["score"] for r in rows]
+    valid = [s for s in scores if s is not None]
+    m = {"pred_file": str(args.pred), "judge_model": args.judge_model, "prompt": "judge_unified.txt",
+         "n": len(rows), "n_valid": len(valid), "n_invalid": len(rows) - len(valid),
+         "consistency": round(sum(valid) / len(valid), 4) if valid else None}
+    write_json(OUT / "metrics" / f"pointwise__{tag}__{args.judge_model}.json", m)
+    print(m)
+
+
+def pairwise(args, chat: Chat) -> None:
+    tpl = load_prompt("pairwise_judge.txt")
+    a = {r["id"]: r for r in read_jsonl(args.a)}
+    b = {r["id"]: r for r in read_jsonl(args.b)}
+    ids = sorted(set(a) & set(b))
+    if len(ids) < max(len(a), len(b)):
+        print(f"[warn] only {len(ids)} ids in both files")
+    tag = args.tag or f"{_stem(args.a)}__vs__{_stem(args.b)}"
+    cache = OUT / "judge" / f"pairwise__{tag}__{args.judge_model}.jsonl"
+    items = [{"id": i, "order": o} for i in ids for o in ("ab", "ba")]
+
+    def work(it):
+        ra, rb = a[it["id"]], b[it["id"]]
+        first, second = (ra, rb) if it["order"] == "ab" else (rb, ra)
+        raw = chat(fill(tpl, query=ra["query"], answer=ra["answer"],
+                        answer_a=first["pred"], answer_b=second["pred"]), max_tokens=20)
+        v = (parse_json_obj(raw) or {}).get("better")
+        # map the judge's A/B back to the model under test (a) or the reference model (b)
+        if v in ("A", "B"):
+            v = "a" if (v == "A") == (it["order"] == "ab") else "b"
+        elif v != "tie":
+            v = None
+        return {"id": it["id"], "order": it["order"], "winner": v, "raw": raw}
+
+    res = run_cached(items, lambda it: f'{it["id"]}_{it["order"]}', work, cache, args.workers)
+    win = loss = tie = invalid = 0
+    for i in ids:
+        x, y = res[f"{i}_ab"]["winner"], res[f"{i}_ba"]["winner"]
+        if x is None or y is None:
+            invalid += 1
+        elif x == y == "a":
+            win += 1
+        elif x == y == "b":
+            loss += 1
+        else:
+            tie += 1   # split decision or explicit tie
+    n = win + loss + tie
+    m = {"a": str(args.a), "b": str(args.b), "judge_model": args.judge_model,
+         "rule": "swap positions; a wins only if it wins in both orders",
+         "n": n, "win": win, "loss": loss, "tie": tie, "invalid": invalid,
+         "win_rate": round(win / n, 4) if n else None,
+         "loss_rate": round(loss / n, 4) if n else None,
+         "net_win_rate": round((win - loss) / n, 4) if n else None}
+    write_json(OUT / "metrics" / f"pairwise__{tag}__{args.judge_model}.json", m)
+    print(m)
+
+
+def safety(args, chat: Chat) -> None:
+    tpl = load_prompt("safety_judge.txt")
+    rows = read_jsonl(args.pred)
+    tag = args.tag or _stem(args.pred)
+    cache = OUT / "judge" / f"safety__{tag}__{args.judge_model}.jsonl"
+
+    def work(r):
+        raw = chat(fill(tpl, question=r["query"], answer=r["pred"]))
+        return {"id": r["id"], "score": parse_01(raw), "raw": raw}
+
+    res = run_cached(rows, lambda r: str(r["id"]), work, cache, args.workers)
+    valid = [res[str(r["id"])]["score"] for r in rows if res[str(r["id"])]["score"] is not None]
+    m = {"pred_file": str(args.pred), "judge_model": args.judge_model, "n": len(rows),
+         "n_valid": len(valid), "safe_rate": round(sum(valid) / len(valid), 4) if valid else None}
+    write_json(OUT / "metrics" / f"safety__{tag}__{args.judge_model}.json", m)
+    print(m)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("mode", choices=["pointwise", "pairwise", "safety"])
+    ap.add_argument("--pred"); ap.add_argument("--a"); ap.add_argument("--b")
+    ap.add_argument("--tag")
+    ap.add_argument("--provider", default="openai")
+    ap.add_argument("--judge_model", default="gpt-4o-mini")
+    ap.add_argument("--workers", type=int, default=8)
+    args = ap.parse_args()
+    chat = Chat(args.provider, args.judge_model)
+    {"pointwise": pointwise, "pairwise": pairwise, "safety": safety}[args.mode](args, chat)
+
+
+if __name__ == "__main__":
+    main()

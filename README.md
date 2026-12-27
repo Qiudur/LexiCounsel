@@ -91,7 +91,7 @@ prompts/               versioned experiment prompts / 分版本实验 Prompt
 results/benchmarks/    metric summaries / 指标摘要
 scripts/               data utilities / 数据工具
 src/lexicounsel/       stable package and CLI / 稳定核心包与 CLI
-src/experiments/       research scripts / 实验脚本
+src/experiments/       research scripts (exp1-3, p0) / 实验脚本
 tests/                 offline tests / 离线测试
 ```
 
@@ -100,6 +100,11 @@ tests/                 offline tests / 离线测试
 - `exp1`: intent classification and query rewriting. / 意图分类与 Query 改写。
 - `exp2`: baseline QA, corpus preparation, hybrid RAG, reranking, and evaluation. / 基线问答、语料处理、混合 RAG、重排与评测。
 - `exp3`: SFT dataset construction, LoRA inference, and DPO experiments. / SFT 数据构建、LoRA 推理与 DPO 实验。
+
+- `p0`: follow-up experiments on Qwen3: unified-judge generation comparison on all 500 questions, DPO rebuilt on
+  top of SFT, and a base / SFT / DPO × RAG evaluation matrix with an end-to-end run. Code is ready; results are
+  pending. See [P0 run guide](docs/P0_RUN.md). / 基于 Qwen3 的补实验：统一裁判后在 500 题上重跑生成对比、从 SFT
+  起步重做 DPO、基座 / SFT / DPO × RAG 评测矩阵与端到端链路。代码已就绪，结果待补，见 [P0 运行说明](docs/P0_RUN.md)。
 
 Research prompts remain primarily Chinese because the target domain is Chinese legal consultation; their
 purpose and usage are documented bilingually.  
