@@ -1,9 +1,11 @@
 # P0 Follow-up Experiments / P0 补实验
 
-**English summary.** Re-runs the generation comparison on all 500 test questions with one unified judge prompt,
-rebuilds the DPO preference data and trains DPO on top of the SFT model, and evaluates the base / SFT / SFT+DPO
-models with and without RAG plus an end-to-end pipeline. All models are Qwen3 (1.7B intent, 4B rewrite, 4B / 8B
-generation, 32B teacher). Code: `src/experiments/p0/`; prompts: `prompts/p0/`; LLaMA-Factory configs: `configs/p0/`;
+**English summary.** Cleans the test set (495 unique questions, flagged by source and by earlier use as SFT seeds),
+regenerates the self-instruct SFT data from clean seeds, re-evaluates retrieval (Ragas context recall / precision)
+on all 495 questions with a fixed judge, picks the rewrite model by downstream recall, re-runs the generation
+comparison with one unified judge prompt, rebuilds the DPO data and trains DPO on top of the SFT model, and
+evaluates base / SFT / SFT+DPO with and without RAG plus an end-to-end pipeline. All models are Qwen3
+(1.7B intent, rewrite model chosen from 0.6B-8B, 4B / 8B generation, 32B teacher). Code: `src/experiments/p0/`; prompts: `prompts/p0/`; LLaMA-Factory configs: `configs/p0/`;
 driver: `scripts/run_p0.sh`. Outputs go to the git-ignored `results/generated/p0/`.
 
 ---
@@ -106,4 +108,5 @@ export OPENAI_API_KEY=...
 
 - 无 RAG 的 prompt 沿用了 exp2 的 `baseline_qa`。它的示例正好是测试集第 0 题（餐厅滑倒），对 500 题整体的影响很小，但写结果时要注明。
 - 「改写 + RAG」的意思是：检索用改写后的问题，生成仍用用户的原问题。
-- SFT 只跑主配置：rank 8，1 个 epoch，和原来一样。epoch × rank 的网格放到 P1。
+- 「并集」和「RRF Top-20」的召回一定相同：两路各取 10 条，并集最多 20 条，RRF 取前 20 就是同一批 chunk。两者只在精度（排序）上有差别。
+- SFT 只跑主配置：rank 8，1 个 epoch，和原来一样。epoch × rank 的网格、加权融合、HyDE、v2-m3 重排和意图改写合并放在 P1，见 [P1_RUN.md](P1_RUN.md)。

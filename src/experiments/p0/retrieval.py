@@ -7,8 +7,10 @@ Reproduces the exp2 Elasticsearch setup in plain Python so the same code runs on
     (ES used approximate HNSW kNN; exact search returns the same or better neighbours).
   * RRF with k=60 over BM25 Top-10 and dense Top-10, keep Top-20, then cross-encoder rerank.
 
-Input queries (JSONL): {"id", "query", "bm25_query"?, "dense_query"?, "rerank_query"?}
+Input queries (JSONL): {"id", "query", "bm25_query"?, "dense_query"?, "rerank_query"?, "hyde_query"?}
 Missing fields fall back to "query", so the same script runs the no-rewrite baseline.
+If "hyde_query" is present (P1 HyDE), it is embedded as a third route (dense Top-10) and joins the RRF.
+Raw BM25 / cosine scores are kept so P1 can try score-weighted fusion without re-running retrieval.
 
 Usage:
     python -m experiments.p0.retrieval --queries q.jsonl --out retrieval.jsonl [--device cuda] [--no_rerank]
@@ -127,11 +129,15 @@ def main() -> None:
     bm25 = BM25(texts)
     bm = [[] if args.no_bm25 else bm25.search(q.get("bm25_query") or q["query"], args.bm25_topk) for q in qs]
     dn = [[] for _ in qs]
+    hy = [[] for _ in qs]
     if not args.no_dense:
         cache = Path(args.emb_cache) if args.emb_cache else \
             OUT / "cache" / (args.embed_model.replace("/", "__") + "_chunk_emb.npy")
         dense = Dense(texts, args.embed_model, args.device, cache, query_prompt_name=args.query_prompt_name)
         dn = dense.search_many([q.get("dense_query") or q["query"] for q in qs], args.dense_topk)
+        if any(q.get("hyde_query") for q in qs):
+            hy = dense.search_many([q.get("hyde_query") or q.get("dense_query") or q["query"] for q in qs],
+                                   args.dense_topk)
 
     reranker = None
     if not args.no_rerank and not args.no_dense:
@@ -139,14 +145,18 @@ def main() -> None:
         reranker = CrossEncoder(args.rerank_model, device=args.device, max_length=512)
 
     rows = []
-    for q, b, d in zip(qs, bm, dn):
-        fused = rrf([[i for i, _ in b], [i for i, _ in d]], args.rrf_topk)
+    for q, b, d, h in zip(qs, bm, dn, hy):
+        fused = rrf([lst for lst in ([i for i, _ in b], [i for i, _ in d], [i for i, _ in h]) if lst], args.rrf_topk)
         row = {"id": q["id"], "query": q["query"],
                "bm25": [chunks[i]["chunk_id"] for i, _ in b],
                "dense": [chunks[i]["chunk_id"] for i, _ in d],
+               "bm25_scores": [round(s, 4) for _, s in b],
+               "dense_scores": [round(s, 4) for _, s in d],
                "rrf": [chunks[i]["chunk_id"] for i, _ in fused],
                # exp2 "TOP10+TOP10": concatenate BM25 then dense, drop exact duplicates
                "union": list(dict.fromkeys([chunks[i]["chunk_id"] for i, _ in b] + [chunks[i]["chunk_id"] for i, _ in d]))}
+        if h:
+            row["hyde"] = [chunks[i]["chunk_id"] for i, _ in h]
         if reranker is not None:
             rq = q.get("rerank_query") or q.get("dense_query") or q["query"]
             cand = [i for i, _ in fused]

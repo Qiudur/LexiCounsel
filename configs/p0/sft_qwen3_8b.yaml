@@ -36,7 +36,8 @@ lr_scheduler_type: cosine
 bf16: true
 seed: 42
 
-### eval
+### eval (do_eval adds a final eval_loss, used by the P1 epoch x rank grid)
+do_eval: true
 per_device_eval_batch_size: 8
 eval_strategy: steps
 eval_steps: 500
