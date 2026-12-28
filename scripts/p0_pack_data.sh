@@ -10,5 +10,9 @@ tar -czf "$OUT" \
   data/experiments/exp1/intent/intent_2k.json \
   data/experiments/exp3/sft/train.json \
   data/experiments/exp3/sft/val.json \
-  data/experiments/exp3/sft/lawzhidao_best_sft_all.json
+  data/experiments/exp3/sft/lawzhidao_best_sft_all.json \
+  data/experiments/exp3/sft/seed_sft_200.json \
+  data/experiments/exp3/sft/self_instruct_gen_qwen32b.jsonl \
+  data/experiments/exp1/rewrite/rewrite_200_base.json \
+  data/experiments/exp1/rewrite/synth/self_instruct_qa_300.json
 ls -lh "$OUT"

@@ -66,9 +66,11 @@ class BM25:
 
 
 class Dense:
-    def __init__(self, texts: Sequence[str], model_id: str, device: str, cache: Path, batch_size: int = 64):
+    def __init__(self, texts: Sequence[str], model_id: str, device: str, cache: Path, batch_size: int = 64,
+                 query_prompt_name: str = ""):
         from sentence_transformers import SentenceTransformer
         self.model = SentenceTransformer(model_id, device=device)
+        self.query_prompt_name = query_prompt_name or None   # Qwen3-Embedding: "query"
         if cache.exists():
             self.emb = np.load(cache)
             assert self.emb.shape[0] == len(texts), "embedding cache does not match chunks.jsonl"
@@ -79,7 +81,8 @@ class Dense:
             np.save(cache, self.emb)
 
     def search_many(self, queries: List[str], k: int) -> List[List[Tuple[int, float]]]:
-        q = self.model.encode(queries, batch_size=64, normalize_embeddings=True, convert_to_numpy=True)
+        q = self.model.encode(queries, batch_size=64, normalize_embeddings=True, convert_to_numpy=True,
+                              prompt_name=self.query_prompt_name)
         sims = q @ self.emb.T
         out = []
         for row in sims:
@@ -104,7 +107,9 @@ def main() -> None:
     ap.add_argument("--device", default="cpu")
     ap.add_argument("--embed_model", default="BAAI/bge-large-zh-v1.5")
     ap.add_argument("--rerank_model", default="BAAI/bge-reranker-large")
-    ap.add_argument("--emb_cache", default=str(OUT / "cache" / "bge_large_chunk_emb.npy"))
+    ap.add_argument("--emb_cache", help="default: $P0_OUT/cache/<embed model>_chunk_emb.npy")
+    ap.add_argument("--query_prompt_name", default="", help='"query" for Qwen/Qwen3-Embedding-0.6B')
+    ap.add_argument("--rerank_batch", type=int, default=32)
     ap.add_argument("--bm25_topk", type=int, default=10)
     ap.add_argument("--dense_topk", type=int, default=10, help="use 20 with --no_bm25 to keep 20 rerank candidates")
     ap.add_argument("--rrf_topk", type=int, default=20)
@@ -123,7 +128,9 @@ def main() -> None:
     bm = [[] if args.no_bm25 else bm25.search(q.get("bm25_query") or q["query"], args.bm25_topk) for q in qs]
     dn = [[] for _ in qs]
     if not args.no_dense:
-        dense = Dense(texts, args.embed_model, args.device, Path(args.emb_cache))
+        cache = Path(args.emb_cache) if args.emb_cache else \
+            OUT / "cache" / (args.embed_model.replace("/", "__") + "_chunk_emb.npy")
+        dense = Dense(texts, args.embed_model, args.device, cache, query_prompt_name=args.query_prompt_name)
         dn = dense.search_many([q.get("dense_query") or q["query"] for q in qs], args.dense_topk)
 
     reranker = None
@@ -137,11 +144,13 @@ def main() -> None:
         row = {"id": q["id"], "query": q["query"],
                "bm25": [chunks[i]["chunk_id"] for i, _ in b],
                "dense": [chunks[i]["chunk_id"] for i, _ in d],
-               "rrf": [chunks[i]["chunk_id"] for i, _ in fused]}
+               "rrf": [chunks[i]["chunk_id"] for i, _ in fused],
+               # exp2 "TOP10+TOP10": concatenate BM25 then dense, drop exact duplicates
+               "union": list(dict.fromkeys([chunks[i]["chunk_id"] for i, _ in b] + [chunks[i]["chunk_id"] for i, _ in d]))}
         if reranker is not None:
             rq = q.get("rerank_query") or q.get("dense_query") or q["query"]
             cand = [i for i, _ in fused]
-            sc = reranker.predict([(rq, texts[i]) for i in cand], batch_size=32, show_progress_bar=False)
+            sc = reranker.predict([(rq, texts[i]) for i in cand], batch_size=args.rerank_batch, show_progress_bar=False)
             order = sorted(zip(cand, sc), key=lambda x: -x[1])[:args.rerank_topk]
             row["rerank"] = [chunks[i]["chunk_id"] for i, _ in order]
             row["rerank_scores"] = [round(float(s), 4) for _, s in order]

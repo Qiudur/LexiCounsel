@@ -8,12 +8,15 @@ driver: `scripts/run_p0.sh`. Outputs go to the git-ignored `results/generated/p0
 
 ---
 
-三项 P0：
-1. 用统一的裁判 prompt，在 500 题上重跑生成对比
+P0 内容：
+1. 用统一的裁判 prompt，在清理后的 495 题上重跑生成对比
 2. 按新设计重建 DPO 数据，从 SFT 模型起步重做 DPO
 3. 跑评测矩阵和端到端链路
+4. 检索评测（Ragas 的 context recall / precision）在 495 题上、用固定裁判重算，取代原来 10–200 题不等的结果
+5. 测试集清理：去重；原来的自生成 SFT 数据用了 146 道测试题当种子，换成干净种子重新生成
+6. 改写模型按下游检索召回来选；意图识别补测延迟
 
-全部基于 Qwen3：意图识别用 1.7B，改写用 4B，生成用 4B / 8B，教师模型用 32B。
+全部基于 Qwen3：意图识别用 1.7B，改写模型按检索召回从 0.6B–8B 里选，生成用 4B / 8B，教师模型用 32B。
 
 ## 1. 租机器
 
@@ -21,7 +24,7 @@ driver: `scripts/run_p0.sh`. Outputs go to the git-ignored `results/generated/p0
   - 8B 的 SFT 用 24GB 卡也能跑，但用 vLLM 加载 Qwen3-32B 生成教师候选需要约 64GB 显存。
   - 如果只租得到 24GB 卡，教师候选改走 DashScope API：`--provider dashscope --model qwen3-32b`。
 - **系统盘**：至少 150GB。要放 8B、4B、1.7B、32B 四个模型，再加上 SFT 合并后的权重。
-- **GPU 总时长约 8–9 小时**，其中 SFT 约 5 小时，其余都在 1 小时以内。
+- **GPU 总时长约 10–11 小时**，其中 SFT 约 5 小时，32B 教师模型约 1.5 小时。
   - 打分这一步只调 API，这段时间可以先关机，只保留硬盘。
 
 ## 2. 上传并安装
@@ -55,19 +58,27 @@ export OPENAI_API_KEY=...
 
 | 阶段 | 命令 | 做什么 | 时长（估） |
 |---|---|---|---|
-| 改写 | `bash scripts/run_p0.sh rewrite` | Qwen3-4B 对 500 题改写：关键词给 BM25，改写问题给向量检索和重排 | 几分钟 |
-| 检索 | `bash scripts/run_p0.sh retrieval` | 原问题检索、改写后检索，以及「去掉 BM25」的消融 | 约 10 分钟 |
+| 安装 | `bash scripts/run_p0.sh setup` | 装依赖；清理测试集：去掉 5 条重复（剩 495 条），给每题标上来源（真实 / 合成）和是否当过 SFT 种子 | 十几分钟 |
+| 意图 | `bash scripts/run_p0.sh intent` | 0.6B / 1.7B / 4B / 8B 在 2000 条意图数据上测准确率、宏 F1，以及单条请求延迟（p50 / p95） | 约 15 分钟 |
+| 改写 | `bash scripts/run_p0.sh rewrite` | 四个尺寸各改写一遍测试集：关键词给 BM25，改写问题给向量检索和重排 | 约 10 分钟 |
+| 检索 | `bash scripts/run_p0.sh retrieval` | 原问题检索（BGE-large + 两种 reranker）；BGE-base、Qwen3-Embedding 单路；四个改写模型各跑一遍 | 约 20 分钟 |
+| 改写评测 | `bash scripts/run_p0.sh ragas_rewrite` | 不改写和四种改写，各算 RRF Top-20 的召回和精度（调 GPT-4o-mini） | 约 15 分钟 |
+| 选改写模型 | `bash scripts/run_p0.sh select` | 召回和最好结果相差不到 0.01 的最小模型；再跑一次「去掉 BM25」的消融 | 几分钟 |
+| 检索评测 | `bash scripts/run_p0.sh ragas` | exp2 / exp3 的检索表全部按 495 题、同一裁判重算：单路、并集、RRF、两种重排、Top-5 / 10、改写后各路 | 约 40 分钟 |
+| 教师模型 | `bash scripts/run_p0.sh teacher` | Qwen3-32B：用不含测试题的种子重新生成 1000 条自生成 SFT 数据；挑 DPO 问题；生成教师候选 | 约 1.5 小时 |
 | 基座生成 | `bash scripts/run_p0.sh gen_base` | 4B / 8B ×（无 RAG、RAG、改写 + RAG）；8B 的法条数 3 / 10、去掉重排、去掉 BM25；安全集 | 约 40 分钟 |
-| SFT | `bash scripts/run_p0.sh sft` | 剔除与测试集近重复的样本，训练 Qwen3-8B 的 LoRA，然后合并权重 | 约 5 小时 |
+| SFT | `bash scripts/run_p0.sh sft` | 换上新的自生成数据，剔除与测试集近重复的样本，训练 Qwen3-8B 的 LoRA，合并权重 | 约 5 小时 |
 | SFT 生成 | `bash scripts/run_p0.sh gen_sft` | SFT 模型：无 RAG、改写 + RAG、安全集 | 约 10 分钟 |
-| DPO 数据 | `bash scripts/run_p0.sh dpo_data` | 6000 个问题，每题 4 个候选（SFT 模型 2 个、32B 2 个），GPT-4o-mini 打分，配对后混入 CValues | GPU 约 1 小时，打分约 1 小时 |
+| DPO 数据 | `bash scripts/run_p0.sh dpo_data` | SFT 模型每题 2 个候选，GPT-4o-mini 给 4 个候选打分，配对后混入 CValues | GPU 约 20 分钟，打分约 1 小时 |
 | DPO | `bash scripts/run_p0.sh dpo` | 在 SFT 合并后的模型上训练 DPO 的 LoRA | 约 1 小时 |
 | DPO 生成 | `bash scripts/run_p0.sh gen_dpo` | DPO 模型：无 RAG、改写 + RAG、安全集 | 约 10 分钟 |
 | 端到端 | `bash scripts/run_p0.sh e2e` | Qwen3-1.7B 做意图识别，接在最终模型前面 | 几分钟 |
-| 裁判 | `bash scripts/run_p0.sh judge` | 一致性、胜率（两种顺序各评一次）、安全率 | 约 30 分钟 |
+| 裁判 | `bash scripts/run_p0.sh judge` | 一致性（全部 / 真实题 / 合成题 / 不含旧种子的子集）、胜率（两种顺序各评一次）、安全率 | 约 30 分钟 |
 
 `dpo_data` 跑完后先看 `results/generated/p0/dpo/dpo_stats.json`。
 - 如果 `pairs_law` 不到 2000，说明分差 ≥ 2 的门槛太严。可以把门槛降到 1.5 再跑 `python -m experiments.p0.build_dpo pairs ...`（打分有缓存，不会重新调 API），并在实验记录里注明。
+
+**API 费用（GPT-4o-mini）**：检索评测约 4 万次调用（每个 (问题, chunk) 的判断有缓存，各配置共用），DPO 打分约 2.4 万次，裁判约 1.2 万次，合计估计 10 美元以内。
 
 ## 4. 带回本地的文件
 
@@ -85,6 +96,9 @@ export OPENAI_API_KEY=...
 - **裁判脚本**：用本地桩服务测过。打分解析、交换位置后的胜负映射、平局统计、断点续跑都正确。
 - **检索脚本**：用纯 Python 重写了 ES 的 BM25（standard 分词器，逐字切分中文）。和 exp2 的 ES 结果对比，200 题 Top-10 平均重合 96.3%，Top-1 有 191/200 一致。向量检索（BGE-large 精确余弦）和 exp2 的 ES kNN 对比，Top-10 平均重合 99.6%，Top-1 200/200 一致。
 - **生成、改写、端到端、DPO 配对**：用假模型把数据流从头跑通过，字段和 prompt 拼接都正确。
+- **测试集清理**：在真实数据上跑过。500 条去重后剩 495 条（真实 200、合成 295），其中 146 条合成题当过原 SFT 自生成数据的种子；新种子池（190 条）里没有一道测试题。
+- **检索评测**：用桩裁判测过；context precision 拿缓存独立重算，与脚本结果一致；第二个配置复用了第一个配置的 chunk 判断，只新增召回调用。
+- **改写模型选择、意图评测、干净自生成数据、SFT 数据替换与去重、一致性按来源拆分**：用假模型和桩裁判跑通。
 - **没有在本地跑过的**：vLLM、LLaMA-Factory 的真实调用，以及 `qwen3_nothink` 模板名。
   - 模板名需要 LLaMA-Factory ≥ 0.9.3。如果版本旧，就把模板改成 `qwen3`，并在配置里加 `enable_thinking: false`。
 

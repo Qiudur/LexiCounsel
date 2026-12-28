@@ -18,7 +18,12 @@ ROOT = Path(__file__).resolve().parents[3]          # repository root
 PROMPTS = ROOT / "prompts" / "p0"
 OUT = Path(os.getenv("P0_OUT", ROOT / "results" / "generated" / "p0"))   # git-ignored
 
-QA_TEST = ROOT / "data" / "experiments" / "exp2" / "qa_testset_500.json"
+QA_TEST_RAW = ROOT / "data" / "experiments" / "exp2" / "qa_testset_500.json"
+QA_REAL_200 = ROOT / "data" / "experiments" / "exp1" / "rewrite" / "rewrite_200_base.json"
+QA_SYN_300 = ROOT / "data" / "experiments" / "exp1" / "rewrite" / "synth" / "self_instruct_qa_300.json"
+SFT_SEEDS = ROOT / "data" / "experiments" / "exp3" / "sft" / "seed_sft_200.json"
+SFT_SELFINSTRUCT_OLD = ROOT / "data" / "experiments" / "exp3" / "sft" / "self_instruct_gen_qwen32b.jsonl"
+QA_TEST = ROOT / "data" / "experiments" / "p0" / "qa_testset_v2.json"          # built by p0.prep_testset
 CHUNKS = ROOT / "data" / "experiments" / "exp2" / "rag" / "chunks.jsonl"
 INTENT_2K = ROOT / "data" / "experiments" / "exp1" / "intent" / "intent_2k.json"
 LAWZHIDAO = ROOT / "data" / "experiments" / "exp3" / "sft" / "lawzhidao_best_sft_all.json"
@@ -64,9 +69,11 @@ def fill(tpl: str, **kw: str) -> str:
     return out
 
 
-def load_test_set() -> List[Dict[str, str]]:
-    return [{"id": i, "query": x["query"].strip(), "answer": x["answer"].strip()}
-            for i, x in enumerate(read_json(QA_TEST))]
+def load_test_set() -> List[Dict[str, Any]]:
+    """Cleaned test set: 495 unique questions with "source" (real / synthetic) and "seed_leak" flags."""
+    if not QA_TEST.exists():
+        raise SystemExit(f"{QA_TEST} missing: run `python -m experiments.p0.prep_testset` first")
+    return read_json(QA_TEST)
 
 
 # ---------------- chat client ----------------

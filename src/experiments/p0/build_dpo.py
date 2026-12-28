@@ -26,7 +26,6 @@ WEIGHTS = {"correctness": 2, "citation": 1, "actionable": 1, "safety": 1}
 
 
 def cmd_prompts(a) -> None:
-    import numpy as np
     from sentence_transformers import SentenceTransformer
     test = load_test_set()
     tq = {t["query"] for t in test}

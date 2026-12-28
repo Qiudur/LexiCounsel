@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Callable, Dict, List
 
 from .common import (OUT, Chat, fill, load_prompt, parse_01, parse_json_obj,
-                       read_jsonl, write_json, write_jsonl)
+                       read_jsonl, write_json)
 
 
 def _stem(p: str) -> str:
@@ -60,11 +60,16 @@ def pointwise(args, chat: Chat) -> None:
         return {"id": r["id"], "score": parse_01(raw), "raw": raw}
 
     res = run_cached(rows, lambda r: str(r["id"]), work, cache, args.workers)
-    scores = [res[str(r["id"])]["score"] for r in rows]
-    valid = [s for s in scores if s is not None]
+    def agg(sub):
+        v = [res[str(r["id"])]["score"] for r in sub]
+        v = [s for s in v if s is not None]
+        return {"n": len(sub), "n_valid": len(v), "consistency": round(sum(v) / len(v), 4) if v else None}
+
     m = {"pred_file": str(args.pred), "judge_model": args.judge_model, "prompt": "judge_unified.txt",
-         "n": len(rows), "n_valid": len(valid), "n_invalid": len(rows) - len(valid),
-         "consistency": round(sum(valid) / len(valid), 4) if valid else None}
+         **agg(rows),
+         # the test set mixes 200 real and ~295 synthetic questions; 146 synthetic ones were SFT seeds before P0
+         "by_source": {s: agg([r for r in rows if r.get("source") == s]) for s in ("real", "synthetic")},
+         "no_seed_leak": agg([r for r in rows if not r.get("seed_leak")])}
     write_json(OUT / "metrics" / f"pointwise__{tag}__{args.judge_model}.json", m)
     print(m)
 
