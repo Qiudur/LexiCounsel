@@ -27,6 +27,11 @@ def safety_set(n: int = 200, seed: int = 42):
     return [{"id": i, "query": (x.get("问题") or "").strip(), "answer": ""} for i, x in enumerate(rows[:n])]
 
 
+def rag_context(ids, chunks) -> str:
+    """Retrieved chunks as numbered 《title》text blocks: the exact context format of rag_qa.txt."""
+    return "\n\n".join(f"[{j}]《{chunks[c]['title']}》{chunks[c]['text'].strip()}" for j, c in enumerate(ids, 1))
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True)
@@ -47,8 +52,7 @@ def main() -> None:
         prompts = []
         for q in qs:
             ids = ret[q["id"]][args.ctx_field][:args.ctx_k]
-            ctx = "\n\n".join(f"[{j}]《{chunks[c]['title']}》{chunks[c]['text'].strip()}" for j, c in enumerate(ids, 1))
-            prompts.append(fill(tpl, query=q["query"], contexts=ctx))
+            prompts.append(fill(tpl, query=q["query"], contexts=rag_context(ids, chunks)))
     else:
         tpl = load_prompt("baseline_qa.txt")
         prompts = [fill(tpl, query=q["query"]) for q in qs]

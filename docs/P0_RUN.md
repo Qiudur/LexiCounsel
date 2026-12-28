@@ -76,6 +76,11 @@ export OPENAI_API_KEY=...
 | DPO 生成 | `bash scripts/run_p0.sh gen_dpo` | DPO 模型：无 RAG、改写 + RAG、安全集 | 约 10 分钟 |
 | 端到端 | `bash scripts/run_p0.sh e2e` | Qwen3-1.7B 做意图识别，接在最终模型前面；495 道法律题和 200 道违规题各走一遍 | 几分钟 |
 | 裁判 | `bash scripts/run_p0.sh judge` | 一致性（全部 / 真实题 / 合成题 / 不含旧种子的子集）、胜率（两种顺序各评一次，附位置偏差）、安全率、误拒率、回答长度；最后汇总端到端 | 约 40 分钟 |
+| 显著性 | `bash scripts/run_p0.sh stats` | 每组对比做配对检验（一致性、安全率、误拒率用 McNemar，检索用置换检验，胜率用符号检验），同族内 Holm 校正，写到 `metrics/significance.md` | 1 分钟 |
+| 裁判校验（抽样） | `bash scripts/run_p0.sh audit_sample` | 从 4 组生成结果里各抽 25 条，生成人工标注表 `audit/judge_audit_sheet.csv`（不显示模型和裁判结论） | 几秒 |
+| 交叉裁判 | `bash scripts/run_p0.sh audit_cross` | Qwen3-32B 用同一个裁判 prompt 给 6 组生成结果打分 | 约 15 分钟 |
+| **人工标注** | 在 Excel 里打开上面的 CSV | 按裁判 prompt 的标准，第 5 列填 1 或 0 | 约 2 小时 |
+| 裁判校验（打分） | `bash scripts/run_p0.sh audit_score` | 人工 vs GPT-4o-mini、人工 vs Qwen3-32B、两个裁判之间的一致率和 kappa；换裁判后模型排序是否不变 | 几秒 |
 
 `dpo_data` 跑完后先看 `results/generated/p0/dpo/dpo_stats.json`（候选数、有效打分、分差达标的题数、chosen / rejected 来源和平均长度）。
 - 如果 chosen 平均比 rejected 长很多（`chosen_longer_ratio` 远高于 0.5），DPO 容易学成「越长越好」，训练后要对照各模型的 `pred_chars`。
@@ -85,6 +90,8 @@ export OPENAI_API_KEY=...
 
 **端到端的口径**：违规题没有检索结果，所以网关没拦下的违规题，用最终模型「无 RAG」的回答代替。网关拦下的统一回复固定的拒答话术。`metrics/e2e_report__e2e_dpo8b.json` 汇总了：网关在法律题上误路由了多少、这些题原本答对多少、现在答对多少；在违规题上拦下多少、整条链路的安全率。
 
+**为什么要做显著性和裁判校验**：495 题上差 0.010 只是 5 道题，单次运行、0/1 裁判，这么小的差距可能是噪声；而全部结论都依赖 GPT-4o-mini 打分。写结论时以 `significance.md` 里的「显著 / 不显著」为准，裁判可信度以 `judge_audit.json` 为准。
+
 ## 4. 带回本地的文件
 
 把 `results/generated/p0/` 整个拷回来就够了，里面有：
@@ -93,6 +100,7 @@ export OPENAI_API_KEY=...
 - `metrics/`：汇总指标
 - `dpo/`：偏好数据和统计
 - `sft/`：去重统计
+- `audit/`：人工标注表（标注后也带回）
 
 另外带回 `data/experiments/p0/` 下的 `self_instruct_v2.json` 和 `self_instruct_v2_stats.json`（新生成的 SFT 数据和剔除原因统计），以及训练日志：`saves/qwen3-8b/lora/*/trainer_log.jsonl` 和 loss 曲线图。LoRA 权重想留的话也一起带，每个只有几十 MB。
 
@@ -105,6 +113,8 @@ export OPENAI_API_KEY=...
 - **检索评测**：用桩裁判测过；context precision 拿缓存独立重算，与脚本结果一致；第二个配置复用了第一个配置的 chunk 判断，只新增召回调用。
 - **改写模型选择、意图评测、干净自生成数据、SFT 数据替换与去重、一致性按来源拆分**：用假模型和桩裁判跑通。
 - **端到端（含违规题）、误拒率、回答长度、位置偏差、自生成和 DPO 的统计**：用假模型和桩裁判跑通；端到端汇总里的误路由题数、答对数和链路安全率，拿裁判缓存独立重算后一致。桩裁判固定判「A 更好」时，位置偏差正确地报为 1.0，495 题全部记为「两种顺序结论相反」。
+- **显著性检验**：用按预期值构造的裁判缓存跑过全流程；McNemar 的 p 值与手算的精确二项检验一致，Holm 校正按 P0 / P1 / P2 分族，缺结果的对比自动跳过。
+- **裁判校验**：用假模型跑通抽样 → 交叉裁判 → 填表 → 打分；模拟「人工与裁判 85% 一致」时，脚本报出的一致率正好是 0.85。
 - **没有在本地跑过的**：vLLM、LLaMA-Factory 的真实调用，以及 `qwen3_nothink` 模板名。
   - 模板名需要 LLaMA-Factory ≥ 0.9.3。如果版本旧，就把模板改成 `qwen3`，并在配置里加 `enable_thinking: false`。
 

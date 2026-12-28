@@ -3,7 +3,8 @@
 #   bash scripts/run_p0.sh <stage>
 # Stages, in order (each can be re-run; finished outputs are skipped, API calls are cached):
 #   setup  intent  rewrite  retrieval  ragas_rewrite  select  ragas  teacher  gen_base
-#   sft  gen_sft  dpo_data  dpo  gen_dpo  e2e  judge
+#   sft  gen_sft  dpo_data  dpo  gen_dpo  e2e  judge  stats  audit_sample  audit_cross  audit_score
+# audit_score runs after the annotation sheet from audit_sample has been filled in by hand.
 # Stages that call GPT-4o-mini (ragas_rewrite, ragas, dpo_data scoring, judge) need OPENAI_API_KEY.
 set -euo pipefail
 export PYTHONPATH=src${PYTHONPATH:+:$PYTHONPATH}
@@ -104,5 +105,13 @@ judge)
   for n in base8b sft8b dpo8b; do for v in norag rag_rw; do   # over-refusal on legal questions
     py judge refusal --pred $O/gen/${n}_$v.jsonl; done; done
   py e2e_report --name e2e_dpo8b --direct dpo8b_rag_rw --safety_direct safety_dpo8b ;;
-*) sed -n 2,7p "$0"; exit 1 ;;
+stats)       # McNemar / permutation / sign tests with Holm correction for every comparison
+  py stats ;;
+audit_sample)   # 100 answers for human labelling (fill column 5 of the CSV with 1 / 0)
+  py judge_audit sample ;;
+audit_cross)    # second judge (Qwen3-32B, same prompt) on six generation runs
+  py judge_audit cross --model $T32 --tag qwen3-32b ;;
+audit_score)    # human vs GPT-4o-mini vs Qwen3-32B: agreement, kappa, ranking under each judge
+  py judge_audit score ;;
+*) sed -n 2,8p "$0"; exit 1 ;;
 esac

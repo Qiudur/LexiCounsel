@@ -91,7 +91,7 @@ prompts/               versioned experiment prompts / 分版本实验 Prompt
 results/benchmarks/    metric summaries / 指标摘要
 scripts/               data utilities / 数据工具
 src/lexicounsel/       stable package and CLI / 稳定核心包与 CLI
-src/experiments/       research scripts (exp1-3, p0, p1) / 实验脚本
+src/experiments/       research scripts (exp1-3, p0-p2) / 实验脚本
 tests/                 offline tests / 离线测试
 ```
 
@@ -108,6 +108,9 @@ tests/                 offline tests / 离线测试
 - `p1`: optional follow-ups after P0: weighted fusion, HyDE, bge-reranker-v2-m3, joint intent + rewrite, and an
   SFT epoch × rank grid. See [P1 run guide](docs/P1_RUN.md). / P0 之后的可选实验：加权融合、HyDE、v2-m3 重排、
   意图与改写合并、SFT epoch × rank 网格，见 [P1 运行说明](docs/P1_RUN.md)。
+- `p2`: extensions: multi-turn memory for retrieval, web search for out-of-domain questions, RAG-format SFT.
+  See [P2 run guide](docs/P2_RUN.md). / 扩展实验：多轮记忆、域外问题的网络检索、RAG 格式 SFT，见
+  [P2 运行说明](docs/P2_RUN.md)。
 
 Research prompts remain primarily Chinese because the target domain is Chinese legal consultation; their
 purpose and usage are documented bilingually.  

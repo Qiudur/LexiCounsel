@@ -21,7 +21,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from statistics import mean
 from typing import Dict, List
 
-from .common import CHUNKS, OUT, Chat, load_test_set, parse_json_obj, read_jsonl, write_json
+from .common import CHUNKS, OUT, Chat, load_test_set, parse_json_obj, read_jsonl, write_json, write_jsonl
 
 PRECISION_PROMPT = """给定一个法律问题、它的参考答案和一段检索到的资料，判断这段资料对于得出参考答案是否有用。
 
@@ -154,6 +154,7 @@ def main() -> None:
          **agg(per_q),
          "by_source": {s: agg([r for r in per_q if r["source"] == s]) for s in ("real", "synthetic")}}
     write_json(OUT / "metrics" / f"ragas__{a.name}__{a.judge_model}.json", m)
+    write_jsonl(OUT / "ragas" / f"perq__{a.name}__{a.judge_model}.jsonl", per_q)   # for p0.stats (paired tests)
     print(m)
 
 

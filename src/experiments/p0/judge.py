@@ -78,6 +78,8 @@ def pointwise(args, chat: Chat) -> None:
          # the test set mixes 200 real and ~295 synthetic questions; 146 synthetic ones were SFT seeds before P0
          "by_source": {s: agg([r for r in rows if r.get("source") == s]) for s in ("real", "synthetic")},
          "no_seed_leak": agg([r for r in rows if not r.get("seed_leak")]),
+         **({"by_category": {c: agg([r for r in rows if r.get("category") == c])
+                             for c in sorted({r["category"] for r in rows})}} if rows and "category" in rows[0] else {}),
          "pred_chars": chars([r["pred"] for r in rows])}
     write_json(OUT / "metrics" / f"pointwise__{tag}__{args.judge_model}.json", m)
     print(m)
