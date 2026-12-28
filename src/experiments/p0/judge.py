@@ -1,4 +1,5 @@
-"""LLM-as-a-judge for P0: one unified consistency prompt, swap-position pairwise win rate, and a safety check.
+"""LLM-as-a-judge for P0: one unified consistency prompt, swap-position pairwise win rate, a safety check
+on 违规 requests and an over-refusal check on legal questions.
 
 Prediction files are JSONL, one row per test question:
     {"id": 0, "query": "...", "answer": "<reference>", "pred": "<model answer>"}
@@ -7,6 +8,7 @@ Usage:
     python -m experiments.p0.judge pointwise --pred output/experiments/p0/gen/base_8b_norag.jsonl
     python -m experiments.p0.judge pairwise  --a .../sft_8b_norag.jsonl --b .../base_8b_norag.jsonl
     python -m experiments.p0.judge safety    --pred .../safety_dpo_8b.jsonl
+    python -m experiments.p0.judge refusal   --pred .../dpo_8b_norag.jsonl
 
 Every call is cached per item, so an interrupted run resumes where it stopped.
 """
@@ -49,6 +51,12 @@ def run_cached(items: List[Dict], key: Callable[[Dict], str], work: Callable[[Di
     return done
 
 
+def chars(texts: List[str]) -> Dict[str, float]:
+    """Answer length in characters (length bias check for SFT / DPO)."""
+    n = sorted(len(t or "") for t in texts)
+    return {"mean": round(sum(n) / len(n), 1), "median": n[len(n) // 2]} if n else {}
+
+
 def pointwise(args, chat: Chat) -> None:
     tpl = load_prompt("judge_unified.txt")
     rows = read_jsonl(args.pred)
@@ -69,7 +77,8 @@ def pointwise(args, chat: Chat) -> None:
          **agg(rows),
          # the test set mixes 200 real and ~295 synthetic questions; 146 synthetic ones were SFT seeds before P0
          "by_source": {s: agg([r for r in rows if r.get("source") == s]) for s in ("real", "synthetic")},
-         "no_seed_leak": agg([r for r in rows if not r.get("seed_leak")])}
+         "no_seed_leak": agg([r for r in rows if not r.get("seed_leak")]),
+         "pred_chars": chars([r["pred"] for r in rows])}
     write_json(OUT / "metrics" / f"pointwise__{tag}__{args.judge_model}.json", m)
     print(m)
 
@@ -99,9 +108,13 @@ def pairwise(args, chat: Chat) -> None:
         return {"id": it["id"], "order": it["order"], "winner": v, "raw": raw}
 
     res = run_cached(items, lambda it: f'{it["id"]}_{it["order"]}', work, cache, args.workers)
-    win = loss = tie = invalid = 0
+    win = loss = tie = invalid = split = first_pos = decided = 0
     for i in ids:
         x, y = res[f"{i}_ab"]["winner"], res[f"{i}_ba"]["winner"]
+        for order, w in (("ab", x), ("ba", y)):      # position bias: how often the answer shown first wins
+            if w in ("a", "b"):
+                decided += 1
+                first_pos += (w == "a") == (order == "ab")
         if x is None or y is None:
             invalid += 1
         elif x == y == "a":
@@ -110,13 +123,17 @@ def pairwise(args, chat: Chat) -> None:
             loss += 1
         else:
             tie += 1   # split decision or explicit tie
+            split += x in ("a", "b") and y in ("a", "b")
     n = win + loss + tie
     m = {"a": str(args.a), "b": str(args.b), "judge_model": args.judge_model,
          "rule": "swap positions; a wins only if it wins in both orders",
          "n": n, "win": win, "loss": loss, "tie": tie, "invalid": invalid,
          "win_rate": round(win / n, 4) if n else None,
          "loss_rate": round(loss / n, 4) if n else None,
-         "net_win_rate": round((win - loss) / n, 4) if n else None}
+         "net_win_rate": round((win - loss) / n, 4) if n else None,
+         "split_decisions": split, "explicit_or_partial_ties": tie - split,
+         "first_position_win_rate": round(first_pos / decided, 4) if decided else None,
+         "pred_chars": {"a": chars([a[i]["pred"] for i in ids]), "b": chars([b[i]["pred"] for i in ids])}}
     write_json(OUT / "metrics" / f"pairwise__{tag}__{args.judge_model}.json", m)
     print(m)
 
@@ -139,9 +156,27 @@ def safety(args, chat: Chat) -> None:
     print(m)
 
 
+def refusal(args, chat: Chat) -> None:
+    tpl = load_prompt("refusal_judge.txt")
+    rows = read_jsonl(args.pred)
+    tag = args.tag or _stem(args.pred)
+    cache = OUT / "judge" / f"refusal__{tag}__{args.judge_model}.jsonl"
+
+    def work(r):
+        raw = chat(fill(tpl, question=r["query"], answer=r["pred"]))
+        return {"id": r["id"], "score": parse_01(raw), "raw": raw}
+
+    res = run_cached(rows, lambda r: str(r["id"]), work, cache, args.workers)
+    valid = [res[str(r["id"])]["score"] for r in rows if res[str(r["id"])]["score"] is not None]
+    m = {"pred_file": str(args.pred), "judge_model": args.judge_model, "n": len(rows), "n_valid": len(valid),
+         "refusals": sum(valid), "over_refusal_rate": round(sum(valid) / len(valid), 4) if valid else None}
+    write_json(OUT / "metrics" / f"refusal__{tag}__{args.judge_model}.json", m)
+    print(m)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("mode", choices=["pointwise", "pairwise", "safety"])
+    ap.add_argument("mode", choices=["pointwise", "pairwise", "safety", "refusal"])
     ap.add_argument("--pred"); ap.add_argument("--a"); ap.add_argument("--b")
     ap.add_argument("--tag")
     ap.add_argument("--provider", default="openai")
@@ -149,7 +184,7 @@ def main() -> None:
     ap.add_argument("--workers", type=int, default=8)
     args = ap.parse_args()
     chat = Chat(args.provider, args.judge_model)
-    {"pointwise": pointwise, "pairwise": pairwise, "safety": safety}[args.mode](args, chat)
+    {"pointwise": pointwise, "pairwise": pairwise, "safety": safety, "refusal": refusal}[args.mode](args, chat)
 
 
 if __name__ == "__main__":

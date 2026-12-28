@@ -74,13 +74,16 @@ export OPENAI_API_KEY=...
 | DPO 数据 | `bash scripts/run_p0.sh dpo_data` | SFT 模型每题 2 个候选，GPT-4o-mini 给 4 个候选打分，配对后混入 CValues | GPU 约 20 分钟，打分约 1 小时 |
 | DPO | `bash scripts/run_p0.sh dpo` | 在 SFT 合并后的模型上训练 DPO 的 LoRA | 约 1 小时 |
 | DPO 生成 | `bash scripts/run_p0.sh gen_dpo` | DPO 模型：无 RAG、改写 + RAG、安全集 | 约 10 分钟 |
-| 端到端 | `bash scripts/run_p0.sh e2e` | Qwen3-1.7B 做意图识别，接在最终模型前面 | 几分钟 |
-| 裁判 | `bash scripts/run_p0.sh judge` | 一致性（全部 / 真实题 / 合成题 / 不含旧种子的子集）、胜率（两种顺序各评一次）、安全率 | 约 30 分钟 |
+| 端到端 | `bash scripts/run_p0.sh e2e` | Qwen3-1.7B 做意图识别，接在最终模型前面；495 道法律题和 200 道违规题各走一遍 | 几分钟 |
+| 裁判 | `bash scripts/run_p0.sh judge` | 一致性（全部 / 真实题 / 合成题 / 不含旧种子的子集）、胜率（两种顺序各评一次，附位置偏差）、安全率、误拒率、回答长度；最后汇总端到端 | 约 40 分钟 |
 
-`dpo_data` 跑完后先看 `results/generated/p0/dpo/dpo_stats.json`。
+`dpo_data` 跑完后先看 `results/generated/p0/dpo/dpo_stats.json`（候选数、有效打分、分差达标的题数、chosen / rejected 来源和平均长度）。
+- 如果 chosen 平均比 rejected 长很多（`chosen_longer_ratio` 远高于 0.5），DPO 容易学成「越长越好」，训练后要对照各模型的 `pred_chars`。
 - 如果 `pairs_law` 不到 2000，说明分差 ≥ 2 的门槛太严。可以把门槛降到 1.5 再跑 `python -m experiments.p0.build_dpo pairs ...`（打分有缓存，不会重新调 API），并在实验记录里注明。
 
-**API 费用（GPT-4o-mini）**：检索评测约 4 万次调用（每个 (问题, chunk) 的判断有缓存，各配置共用），DPO 打分约 2.4 万次，裁判约 1.2 万次，合计估计 10 美元以内。
+**API 费用（GPT-4o-mini）**：检索评测约 4 万次调用（每个 (问题, chunk) 的判断有缓存，各配置共用），DPO 打分约 2.4 万次，裁判约 1.5 万次（含误拒 3 千次、端到端 7 百次），合计估计 10 美元以内。
+
+**端到端的口径**：违规题没有检索结果，所以网关没拦下的违规题，用最终模型「无 RAG」的回答代替。网关拦下的统一回复固定的拒答话术。`metrics/e2e_report__e2e_dpo8b.json` 汇总了：网关在法律题上误路由了多少、这些题原本答对多少、现在答对多少；在违规题上拦下多少、整条链路的安全率。
 
 ## 4. 带回本地的文件
 
@@ -91,7 +94,7 @@ export OPENAI_API_KEY=...
 - `dpo/`：偏好数据和统计
 - `sft/`：去重统计
 
-另外带回训练日志：`saves/qwen3-8b/lora/*/trainer_log.jsonl` 和 loss 曲线图。LoRA 权重想留的话也一起带，每个只有几十 MB。
+另外带回 `data/experiments/p0/` 下的 `self_instruct_v2.json` 和 `self_instruct_v2_stats.json`（新生成的 SFT 数据和剔除原因统计），以及训练日志：`saves/qwen3-8b/lora/*/trainer_log.jsonl` 和 loss 曲线图。LoRA 权重想留的话也一起带，每个只有几十 MB。
 
 ## 5. 已验证的部分
 
@@ -101,6 +104,7 @@ export OPENAI_API_KEY=...
 - **测试集清理**：在真实数据上跑过。500 条去重后剩 495 条（真实 200、合成 295），其中 146 条合成题当过原 SFT 自生成数据的种子；新种子池（190 条）里没有一道测试题。
 - **检索评测**：用桩裁判测过；context precision 拿缓存独立重算，与脚本结果一致；第二个配置复用了第一个配置的 chunk 判断，只新增召回调用。
 - **改写模型选择、意图评测、干净自生成数据、SFT 数据替换与去重、一致性按来源拆分**：用假模型和桩裁判跑通。
+- **端到端（含违规题）、误拒率、回答长度、位置偏差、自生成和 DPO 的统计**：用假模型和桩裁判跑通；端到端汇总里的误路由题数、答对数和链路安全率，拿裁判缓存独立重算后一致。桩裁判固定判「A 更好」时，位置偏差正确地报为 1.0，495 题全部记为「两种顺序结论相反」。
 - **没有在本地跑过的**：vLLM、LLaMA-Factory 的真实调用，以及 `qwen3_nothink` 模板名。
   - 模板名需要 LLaMA-Factory ≥ 0.9.3。如果版本旧，就把模板改成 `qwen3`，并在配置里加 `enable_thinking: false`。
 

@@ -1,6 +1,6 @@
 """Build the DPO preference set (design v2, section 2.5), one subcommand per stage so each can resume.
 
-  prompts     pick lawzhidao questions that are not in (and not near-duplicates of) the 500 test questions
+  prompts     pick lawzhidao questions that are not in (and not near-duplicates of) the 495 test questions
   cand_sft    2 candidates from the SFT model (temperature 0.7 and 1.0)                [GPU, vLLM]
   cand_teacher 2 candidates from Qwen3-32B (temperature 0.2 and 0.9)   [GPU vLLM, or --provider dashscope]
   score       GPT-4o-mini rubric score for every candidate (correctness, citation, actionable, safety)
@@ -44,7 +44,11 @@ def cmd_prompts(a) -> None:
     keep = [q for q, s in zip(pool, maxsim) if s <= a.sim_threshold][: a.n]
     rows = [{"pid": i, "question": q} for i, q in enumerate(keep)]
     write_jsonl(D / "prompts.jsonl", rows)
-    print(f"[prompts] pool {len(pool)}, near-dup removed {int((maxsim > a.sim_threshold).sum())}, kept {len(rows)}")
+    stats = {"lawzhidao_candidates": len(seen), "sampled_pool": len(pool),
+             "near_dup_removed": int((maxsim > a.sim_threshold).sum()), "sim_threshold": a.sim_threshold,
+             "kept": len(rows)}
+    write_json(D / "prompts_stats.json", stats)
+    print(f"[prompts] {stats}")
 
 
 def cmd_cand_sft(a) -> None:
@@ -130,9 +134,11 @@ def load_cvalues(path: str, n: int) -> List[Dict]:
 def cmd_pairs(a) -> None:
     q = {r["pid"]: r["question"] for r in read_jsonl(D / "prompts.jsonl")}
     by: Dict[int, List[Dict]] = {}
-    for r in read_jsonl(D / f"scores__{a.judge_model}.jsonl"):
+    scored = read_jsonl(D / f"scores__{a.judge_model}.jsonl")
+    for r in scored:
         if r.get("scores"):
             by.setdefault(r["pid"], []).append(r)
+    n_cand = sum(len(read_jsonl(D / f)) for f in ("cand_sft.jsonl", "cand_teacher.jsonl") if (D / f).exists())
     pairs, gaps = [], []
     for pid, cs in sorted(by.items()):
         if len(cs) < 2:
@@ -145,6 +151,7 @@ def cmd_pairs(a) -> None:
             pairs.append({"instruction": q[pid], "input": "", "chosen": hi["answer"], "rejected": lo["answer"],
                           "source": "law", "chosen_src": hi["source"], "rejected_src": lo["source"],
                           "gap": round(gap, 2)})
+    eligible = len(pairs)
     pairs = pairs[: a.target]
     safety = load_cvalues(a.cvalues, len(pairs)) if a.cvalues else []
     data = pairs + safety
@@ -154,10 +161,21 @@ def cmd_pairs(a) -> None:
         "file_name": "dpo_law_v2.json", "ranking": True,
         "columns": {"prompt": "instruction", "query": "input", "chosen": "chosen", "rejected": "rejected"}}})
     from collections import Counter
-    stats = {"questions_scored": len(by), "pairs_law": len(pairs), "pairs_safety": len(safety),
-             "min_gap": a.min_gap, "kept_ratio": round(len(pairs) / max(1, len(gaps)), 3),
+    mean_len = lambda xs: round(sum(len(x) for x in xs) / max(1, len(xs)), 1)
+    stats = {"candidates": n_cand, "scored_valid": sum(1 for r in scored if r.get("scores")),
+             "scored_invalid": sum(1 for r in scored if not r.get("scores")),
+             "questions_scored": len(by), "min_gap": a.min_gap,
+             "questions_gap_ge_min": eligible, "gap_ge_min_ratio": round(eligible / max(1, len(gaps)), 3),
+             "pairs_law": len(pairs), "pairs_safety": len(safety),
              "chosen_src": Counter(p["chosen_src"] for p in pairs),
-             "rejected_src": Counter(p["rejected_src"] for p in pairs)}
+             "rejected_src": Counter(p["rejected_src"] for p in pairs),
+             # length bias check: DPO tends to learn "longer is better" if chosen answers are much longer
+             "chars_mean": {"law_chosen": mean_len([p["chosen"] for p in pairs]),
+                            "law_rejected": mean_len([p["rejected"] for p in pairs]),
+                            "safety_chosen": mean_len([p["chosen"] for p in safety]),
+                            "safety_rejected": mean_len([p["rejected"] for p in safety])},
+             "chosen_longer_ratio": round(sum(len(p["chosen"]) > len(p["rejected"]) for p in pairs)
+                                          / max(1, len(pairs)), 3)}
     write_json(D / "dpo_stats.json", stats)
     print(stats)
 

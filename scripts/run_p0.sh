@@ -91,14 +91,18 @@ gen_dpo)
   gen dpo8b_norag  --model $SFT --lora $DPO_LORA
   gen dpo8b_rag_rw --model $SFT --lora $DPO_LORA --retrieval $RET/ret_rewrite.jsonl --ctx_k 5
   gen safety_dpo8b --model $SFT --lora $DPO_LORA --safety ;;
-e2e)         # intent gate (Qwen3-1.7B) in front of the final model
-  py e2e --intent_model $M17 --rag_pred $O/gen/dpo8b_rag_rw.jsonl --norag_pred $O/gen/dpo8b_norag.jsonl --name e2e_dpo8b ;;
+e2e)         # intent gate (Qwen3-1.7B) in front of the final model: legal test set + 违规 safety set
+  py e2e --intent_model $M17 --rag_pred $O/gen/dpo8b_rag_rw.jsonl --norag_pred $O/gen/dpo8b_norag.jsonl \
+    --safety_pred $O/gen/safety_dpo8b.jsonl --name e2e_dpo8b ;;
 judge)
   for f in $O/gen/*.jsonl; do
     case $(basename $f) in safety_*) py judge safety --pred $f ;; *) py judge pointwise --pred $f ;; esac
   done
   py judge pairwise --a $O/gen/sft8b_norag.jsonl  --b $O/gen/base8b_norag.jsonl
   py judge pairwise --a $O/gen/dpo8b_norag.jsonl  --b $O/gen/sft8b_norag.jsonl
-  py judge pairwise --a $O/gen/dpo8b_rag_rw.jsonl --b $O/gen/sft8b_rag_rw.jsonl ;;
+  py judge pairwise --a $O/gen/dpo8b_rag_rw.jsonl --b $O/gen/sft8b_rag_rw.jsonl
+  for n in base8b sft8b dpo8b; do for v in norag rag_rw; do   # over-refusal on legal questions
+    py judge refusal --pred $O/gen/${n}_$v.jsonl; done; done
+  py e2e_report --name e2e_dpo8b --direct dpo8b_rag_rw --safety_direct safety_dpo8b ;;
 *) sed -n 2,7p "$0"; exit 1 ;;
 esac

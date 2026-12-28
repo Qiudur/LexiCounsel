@@ -63,18 +63,30 @@ def main() -> None:
             outs = list(ex.map(lambda p: strip_think(chat(p, 0.8, 768, 0.9, extra)), prompts))
     test = {t["query"] for t in load_test_set()}
     seeds = {s["instruction"] for s in pool}
-    rows, seen, bad = [], set(), 0
+    rows, seen = [], set()
+    rejected = {"json_fail": 0, "too_short": 0, "duplicate": 0, "in_test": 0, "in_seeds": 0}
     for o in outs:
-        obj = parse_json_obj(o) or {}
+        obj = parse_json_obj(o)
+        if not isinstance(obj, dict):
+            rejected["json_fail"] += 1
+            continue
         ins, out = str(obj.get("instruction", "")).strip(), str(obj.get("output", "")).strip()
-        if len(ins) < 8 or len(out) < 15 or ins in seen or ins in test or ins in seeds:
-            bad += 1
+        reason = ("too_short" if len(ins) < 8 or len(out) < 15 else "duplicate" if ins in seen
+                  else "in_test" if ins in test else "in_seeds" if ins in seeds else None)
+        if reason:
+            rejected[reason] += 1
             continue
         seen.add(ins)
         rows.append({"instruction": ins, "input": "", "output": out})
+    passed = len(rows)
     rows = rows[: a.n]
     write_json(OUT, rows)
-    print(f"[selfinstruct] seed pool {len(pool)}, generated {len(outs)}, rejected {bad}, kept {len(rows)} -> {OUT}")
+    stats = {"seed_pool": len(pool), "seed_pool_in_test": sum(s["instruction"] in test for s in pool),
+             "generated": len(outs), "rejected": rejected, "rejected_total": sum(rejected.values()),
+             "passed_filters": passed, "kept": len(rows),
+             "output_chars_mean": round(sum(len(x["output"]) for x in rows) / max(1, len(rows)), 1)}
+    write_json(OUT.with_name(OUT.stem + "_stats.json"), stats)
+    print(f"[selfinstruct] {stats} -> {OUT}")
 
 
 if __name__ == "__main__":

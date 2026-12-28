@@ -1,4 +1,4 @@
-"""Answer the 500 test questions, with or without retrieved context.
+"""Answer the 495 test questions, with or without retrieved context.
 
     # no RAG
     python -m experiments.p0.generate --model Qwen/Qwen3-8B --name base8b_norag
