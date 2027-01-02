@@ -39,7 +39,8 @@ warmup_ratio: 0.05
 bf16: true
 seed: 42
 
-### eval
+### eval (do_eval adds a final eval_loss and reward metrics, used by the P1 epoch x rank grid)
+do_eval: true
 per_device_eval_batch_size: 2
 eval_strategy: steps
 eval_steps: 100

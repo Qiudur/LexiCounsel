@@ -105,9 +105,9 @@ tests/                 offline tests / 离线测试
   top of SFT, and a base / SFT / DPO × RAG evaluation matrix with an end-to-end run. Code is ready; results are
   pending. See [P0 run guide](docs/P0_RUN.md). / 基于 Qwen3 的补实验：统一裁判后在去重后的 495 题上重跑生成对比、从 SFT
   起步重做 DPO、基座 / SFT / DPO × RAG 评测矩阵与端到端链路。代码已就绪，结果待补，见 [P0 运行说明](docs/P0_RUN.md)。
-- `p1`: optional follow-ups after P0: weighted fusion, HyDE, bge-reranker-v2-m3, joint intent + rewrite, and an
-  SFT epoch × rank grid. See [P1 run guide](docs/P1_RUN.md). / P0 之后的可选实验：加权融合、HyDE、v2-m3 重排、
-  意图与改写合并、SFT epoch × rank 网格，见 [P1 运行说明](docs/P1_RUN.md)。
+- `p1`: optional follow-ups after P0: weighted fusion, HyDE, bge-reranker-v2-m3, joint intent + rewrite, and
+  epoch × rank grids for SFT and DPO. See [P1 run guide](docs/P1_RUN.md). / P0 之后的可选实验：加权融合、HyDE、v2-m3 重排、
+  意图与改写合并、SFT 与 DPO 的 epoch × rank 网格，见 [P1 运行说明](docs/P1_RUN.md)。
 - `p2`: extensions: multi-turn memory for retrieval, web search for out-of-domain questions, RAG-format SFT.
   See [P2 run guide](docs/P2_RUN.md). / 扩展实验：多轮记忆、域外问题的网络检索、RAG 格式 SFT，见
   [P2 运行说明](docs/P2_RUN.md)。

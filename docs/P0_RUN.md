@@ -123,4 +123,4 @@ export OPENAI_API_KEY=...
 - 无 RAG 的 prompt 沿用了 exp2 的 `baseline_qa`。它的示例正好是测试集第 0 题（餐厅滑倒），对 500 题整体的影响很小，但写结果时要注明。
 - 「改写 + RAG」的意思是：检索用改写后的问题，生成仍用用户的原问题。
 - 「并集」和「RRF Top-20」的召回一定相同：两路各取 10 条，并集最多 20 条，RRF 取前 20 就是同一批 chunk。两者只在精度（排序）上有差别。
-- SFT 只跑主配置：rank 8，1 个 epoch，和原来一样。epoch × rank 的网格、加权融合、HyDE、v2-m3 重排和意图改写合并放在 P1，见 [P1_RUN.md](P1_RUN.md)。
+- SFT 和 DPO 都只跑主配置：rank 8，1 个 epoch。两者的 epoch × rank 网格、加权融合、HyDE、v2-m3 重排和意图改写合并放在 P1，见 [P1_RUN.md](P1_RUN.md)。

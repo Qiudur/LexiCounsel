@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 # P1 experiments, run after P0 on the same machine and output folder. From the repository root:
 #   bash scripts/run_p1.sh <stage>
-# Stages: retrieval  intent  ragas  sft_grid  grid_eval  report
-# Needs from P0: setup, retrieval (ret_orig with scores), select (rewrite/chosen.json), sft (the e1_r8 grid point).
-# ragas and grid_eval call GPT-4o-mini and need OPENAI_API_KEY.
+# Stages: retrieval  intent  ragas  sft_grid  grid_eval  dpo_grid  dpo_grid_eval  report
+# Needs from P0: setup, retrieval (ret_orig with scores), select (rewrite/chosen.json), sft (the e1_r8 grid point);
+#   for the DPO grid also gen_sft, dpo_data, dpo (its e1_r8 point), gen_dpo and judge.
+# ragas, grid_eval and dpo_grid_eval call GPT-4o-mini and need OPENAI_API_KEY.
 set -euo pipefail
 export PYTHONPATH=src${PYTHONPATH:+:$PYTHONPATH}
 export P0_OUT=${P0_OUT:-results/generated/p0}
 O=$P0_OUT; RET=$O/retrieval
 M8=Qwen/Qwen3-8B; M17=Qwen/Qwen3-1.7B
-GRID=${GRID:-"e0.5_r8 e0.5_r16 e1_r16 e2_r8 e2_r16"}   # e1_r8 is the P0 SFT run
+SFT=models/qwen3-8b-sft-merged
+GRID=${GRID:-"e0.5_r8 e0.5_r16 e1_r16 e2_r8 e2_r16"}   # e1_r8 is the P0 SFT / DPO run
 p0() { python -m "experiments.p0.$1" "${@:2}"; }
 p1() { python -m "experiments.p1.$1" "${@:2}"; }
 ret() { local out=$1; shift; [ -f "$RET/$out.jsonl" ] && { echo "skip $out"; return; }; p0 retrieval --device cuda --out "$RET/$out.jsonl" "$@"; }
@@ -44,7 +46,21 @@ grid_eval)   # pick by validation loss, then test-set consistency (no RAG) for e
     n=p1_sftgrid_${g}_norag
     [ -f $O/gen/$n.jsonl ] || p0 generate --model $M8 --lora $d --name $n
     p0 judge pointwise --pred $O/gen/$n.jsonl; done ;;
+dpo_grid)    # about 5 GPU hours for all five points, each on the merged P0 SFT model; GRID picks a subset
+  for g in $GRID; do d=saves/qwen3-8b/lora/dpo_grid/$g
+    [ -f $d/adapter_model.safetensors ] && { echo "skip $g"; continue; }
+    llamafactory-cli train configs/p1/dpo_grid/dpo_$g.yaml; done ;;
+dpo_grid_eval)   # pick by validation loss, then consistency, win rate vs SFT and safety for the finished points
+  p1 dpo_grid collect
+  for g in $GRID; do d=saves/qwen3-8b/lora/dpo_grid/$g
+    [ -f $d/adapter_model.safetensors ] || { echo "skip $g (not trained)"; continue; }
+    n=p1_dpogrid_${g}_norag; s=safety_p1_dpogrid_$g
+    [ -f $O/gen/$n.jsonl ] || p0 generate --model $SFT --lora $d --name $n
+    [ -f $O/gen/$s.jsonl ] || p0 generate --model $SFT --lora $d --safety --name $s
+    p0 judge pointwise --pred $O/gen/$n.jsonl
+    p0 judge pairwise --a $O/gen/$n.jsonl --b $O/gen/sft8b_norag.jsonl
+    p0 judge safety --pred $O/gen/$s.jsonl; done ;;
 report)
   p1 report ;;
-*) sed -n 2,6p "$0"; exit 1 ;;
+*) sed -n 2,7p "$0"; exit 1 ;;
 esac

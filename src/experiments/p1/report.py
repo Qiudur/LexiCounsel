@@ -73,6 +73,21 @@ def main() -> None:
     parts.append("### SFT epoch × rank（按验证 loss 选型）\n\n" + table(["epoch", "rank", "验证 loss", "一致性（无 RAG）"], rows)
                  + f"\n\n选中：{grid.get('chosen') or '未跑'}")
 
+    grid = load("p1_dpo_grid.json") or {"points": {}, "chosen": None}
+    rows = []
+    for k, v in grid["points"].items():
+        # the (1 epoch, rank 8) point is the P0 DPO run, evaluated in P0 under its own names
+        n, s = ("dpo8b_norag", "safety_dpo8b") if k == "e1_r8" else (f"p1_dpogrid_{k}_norag", f"safety_p1_dpogrid_{k}")
+        pw, sf = load(f"pointwise__{n}__{J}.json") or {}, load(f"safety__{s}__{J}.json") or {}
+        wr = load(f"pairwise__{n}__vs__sft8b_norag__{J}.json") or {}
+        rows.append([f(v["epochs"], 1), str(v["rank"]), f(v.get("final_eval_loss")),
+                     f(v.get("eval_rewards/accuracies")), f(v.get("eval_rewards/margins"), 2),
+                     f(wr.get("net_win_rate")), f(pw.get("consistency")), f(sf.get("safe_rate")),
+                     f((pw.get("pred_chars") or {}).get("mean"), 1)])
+    parts.append("### DPO epoch × rank（只按验证 loss 选型，其余列只报告）\n\n" + table(
+        ["epoch", "rank", "验证 loss", "偏好准确率", "reward margin", "净胜率 vs SFT", "一致性（无 RAG）", "安全率", "平均字数"], rows)
+                 + f"\n\n选中：{grid.get('chosen') or '未跑'}")
+
     md = "## P1 结果汇总\n\n" + "\n\n".join(parts) + "\n"
     (OUT / "metrics").mkdir(parents=True, exist_ok=True)
     (OUT / "metrics" / "p1_report.md").write_text(md, encoding="utf-8")
