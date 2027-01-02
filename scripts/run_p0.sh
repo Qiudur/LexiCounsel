@@ -2,10 +2,10 @@
 # P0 experiments on one 80GB GPU. Run from the repository root:
 #   bash scripts/run_p0.sh <stage>
 # Stages, in order (each can be re-run; finished outputs are skipped, API calls are cached):
-#   setup  intent  rewrite  retrieval  ragas_rewrite  select  ragas  teacher  gen_base
+#   setup  intent  rewrite  retrieval  ragas_rewrite  select  ragas  ragas_check  teacher  gen_base
 #   sft  gen_sft  dpo_data  dpo  gen_dpo  e2e  judge  stats  audit_sample  audit_cross  audit_score
 # audit_score runs after the annotation sheet from audit_sample has been filled in by hand.
-# Stages that call GPT-4o-mini (ragas_rewrite, ragas, dpo_data scoring, judge) need OPENAI_API_KEY.
+# Stages that call GPT-4o-mini (ragas_rewrite, ragas, ragas_check, dpo_data scoring, judge) need OPENAI_API_KEY.
 set -euo pipefail
 export PYTHONPATH=src${PYTHONPATH:+:$PYTHONPATH}
 export P0_OUT=${P0_OUT:-results/generated/p0}
@@ -60,6 +60,13 @@ ragas)       # the exp2 / exp3 retrieval tables, rebuilt on all 495 questions wi
   rg rw_rerank_10      ret_rewrite rerank 10
   rg rw_rerank_5       ret_rewrite rerank 5
   rg rw_nobm25_rerank_5 ret_rewrite_nobm25 rerank 5 ;;
+ragas_check) # first 50 questions: our recall / precision vs the ragas 0.1.21 library (own venv, no GPU)
+  rg xcheck ret_orig rrf 20 --limit 50
+  V=${RAGAS_VENV:-.venv-ragas}
+  [ -x $V/bin/python ] || python -m venv $V
+  $V/bin/python -c "import ragas, langchain_openai, datasets" 2>/dev/null || $V/bin/python -m pip install -q -r requirements/ragas_check.txt
+  $V/bin/python -m experiments.p0.ragas_crosscheck --retrieval $RET/ret_orig.jsonl --field rrf --k 20 --limit 50 \
+    --ours $O/metrics/ragas__xcheck__gpt-4o-mini.json ;;
 teacher)     # Qwen3-32B: clean self-instruct SFT data, DPO prompts and teacher candidates
   [ -f data/experiments/p0/self_instruct_v2.json ] || py selfinstruct_sft --provider vllm_offline --model $T32
   [ -f $O/dpo/prompts.jsonl ] || py build_dpo prompts --n 6000
